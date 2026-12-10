@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 
 import jax
-from hwoutils.grids import Frame, PixelGrid
+from optixstuff.grids import Frame, PixelGrid
 
 jax.config.update("jax_enable_x64", True)
 

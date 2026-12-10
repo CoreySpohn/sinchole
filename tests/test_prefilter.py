@@ -9,7 +9,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from conftest import delivery, make_prefiltered, tone_truth
-from hwoutils.grids import Frame
+from optixstuff.grids import Frame
 from reference_reader import (
     _bump,
     reference_prefiltered_read,

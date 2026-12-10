@@ -492,7 +492,7 @@ whose spacing is $h=0.38$ and whose served edge along $x$ is 4.18.
 
 ```{code-cell} python
 :tags: [hide-input]
-from hwoutils.grids import Frame
+from optixstuff.grids import Frame
 starter = sc.source_grid(jnp.zeros(2), jnp.full(2, H), (31, 27), Frame(500.0, 6.0, "circumscribed"))
 ny, nx = starter.shape
 served_x = (nx - 16) * H

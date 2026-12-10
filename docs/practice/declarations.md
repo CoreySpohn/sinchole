@@ -171,7 +171,7 @@ each premise with code 1 and a `source_id` that names the declaration.
   adapter argument and not a delivery field, because yippy sets it from the
   dtype of the offsets file.
 
-`declared_lattice` (`hwoutils.grids.PixelGrid`)
+`declared_lattice` (`optixstuff.grids.PixelGrid`)
 : The authoritative origin, spacing and node count per axis. A designer
   states the spacing they propagated at, and sinchole never fits it from
   rounded endpoints. The cell below shows why.
@@ -218,7 +218,7 @@ as given.
 
 `PixelGrid`
 : Detector shape, center in pixels, pixel basis in $\lambda_0/D$ (square and
-  axis-aligned for quadrant grids). The product carries a hwoutils `Measure`.
+  axis-aligned for quadrant grids). The product carries an optixstuff `Measure`.
   A delivery of centre samples decodes to `Measure.density("grid")`. Cell
   integrals and means decode to `Measure.integral()`. The reader preserves
   the declared measure. A quadrant
