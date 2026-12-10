@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.1](https://github.com/CoreySpohn/sinchole/compare/v0.2.0...v0.2.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **sinchole:** import grids from optixstuff, hwoutils no longer has them ([b9fa999](https://github.com/CoreySpohn/sinchole/commit/b9fa99917a3f0032e83bbc30d14b30ce6a15301a))
+* **sinchole:** indent the PixelGrid import in the plot docstring examples ([5f9e379](https://github.com/CoreySpohn/sinchole/commit/5f9e37945940eb1cad6fca3d5e485b980251e772))
+
 ## [0.2.0](https://github.com/CoreySpohn/sinchole/compare/v0.1.0...v0.2.0) (2026-11-19)
 
 
