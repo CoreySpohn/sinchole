@@ -7,7 +7,7 @@ from dataclasses import replace
 import equinox as eqx
 import jax
 import jax.numpy as jnp
-from hwoutils.grids import Measure, PixelGrid
+from optixstuff.grids import Measure, PixelGrid
 
 from sinchole._types import F64, I32, Boolean, check_array, check_static
 from sinchole.admission import (

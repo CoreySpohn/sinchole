@@ -242,7 +242,7 @@ from the optics to the grid, and every delivery in these pages follows it.
 
 ```{code-cell} python
 :tags: [remove-input]
-from hwoutils.grids import Frame
+from optixstuff.grids import Frame
 import hwostyle
 import jax
 import jax.numpy as jnp

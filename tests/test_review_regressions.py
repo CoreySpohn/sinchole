@@ -9,9 +9,9 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from conftest import delivery, make_reader
-from hwoutils.grids import Frame
 from hypothesis import given
 from hypothesis import strategies as st
+from optixstuff.grids import Frame
 
 import sinchole as sc
 from sinchole.geometry import origin_xy, spacing_xy

@@ -1,7 +1,7 @@
-"""Source-lattice operations on shared, static hwoutils geometry."""
+"""Source-lattice operations on shared, static optixstuff geometry."""
 
 import jax.numpy as jnp
-from hwoutils.grids import PixelGrid
+from optixstuff.grids import PixelGrid
 
 
 def origin_xy(grid):

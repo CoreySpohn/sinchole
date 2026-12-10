@@ -7,8 +7,8 @@ import os
 import jax
 import jax.numpy as jnp
 import pytest
-from hwoutils.grids import Frame, PixelGrid
 from hypothesis import settings
+from optixstuff.grids import Frame, PixelGrid
 
 import sinchole as sc
 from sinchole.geometry import origin_xy, spacing_xy

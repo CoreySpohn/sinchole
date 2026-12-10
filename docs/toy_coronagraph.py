@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 import jax
 import jax.numpy as jnp
-from hwoutils.grids import Frame, Measure, PixelGrid
+from optixstuff.grids import Frame, Measure, PixelGrid
 
 import sinchole as sc
 

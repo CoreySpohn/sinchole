@@ -3,7 +3,7 @@
 # The optional dependency guard and Agg selection must precede plotting imports.
 # ruff: noqa: E402
 import pytest
-from hwoutils.grids import Frame, PixelGrid
+from optixstuff.grids import Frame, PixelGrid
 
 ep = pytest.importorskip("eyepiece")
 

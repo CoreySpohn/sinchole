@@ -78,7 +78,7 @@ to right. Each of the five panels adds one quantity to the previous one:
 
 ```{code-cell} python
 :tags: [hide-input]
-from hwoutils.grids import Frame
+from optixstuff.grids import Frame
 fig, ax = plt.subplots(figsize=(10, 2.6), constrained_layout=True)
 viz.plot_spacing_rule(
     lattice=sc.source_grid(jnp.zeros(2), jnp.full(2, 0.38), (31, 27), Frame(500.0, 6.0, "circumscribed")),
@@ -168,7 +168,7 @@ which case reads outside the small cell would be supported but unqualified.
 
 ```{code-cell} python
 :tags: [hide-input]
-from hwoutils.grids import Frame
+from optixstuff.grids import Frame
 starter = sc.source_grid(jnp.zeros(2), jnp.full(2, 0.38), (31, 27), Frame(500.0, 6.0, "circumscribed"))
 cell = sc.Domain("box", "lower_closed_upper_open",
                  jnp.array([[3.8, 5.32], [4.18, 5.70]]), jnp.zeros(2))
