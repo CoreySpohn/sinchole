@@ -9,10 +9,18 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pytest
 from hypothesis import given
 from hypothesis import strategies as st
+from jax.test_util import check_grads
 
-from sinchole.kernel import exact_quotient_floor_v1, flush_subnormal, weights
+from sinchole.kernel import (
+    bump,
+    exact_quotient_floor_v1,
+    flush_subnormal,
+    stencil,
+    weights,
+)
 
 
 def truth(q, origin, h):
@@ -48,7 +56,9 @@ def test_floor_edge_list():
         np.testing.assert_array_equal(
             fn(values, jnp.array(0.0), jnp.array(0.38)), expected
         )
-    zeros = flush_subnormal(jnp.array([5e-324, -5e-324, 0.0, -0.0]))
+    tiny = jnp.array([5e-324, -5e-324, 0.0, -0.0])
+    zeros, slope = jax.jvp(flush_subnormal, (tiny,), (jnp.ones_like(tiny),))
+    np.testing.assert_array_equal(slope, [0.0, 0.0, 1.0, 1.0])
     np.testing.assert_array_equal(
         jax.lax.bitcast_convert_type(zeros, jnp.uint64), [0, 2**63, 0, 2**63]
     )
@@ -87,3 +97,41 @@ def test_raw_kernel_and_gradient():
     np.testing.assert_array_equal(derivative[jnp.array([0, 1, 6, 7])], jnp.zeros(4))
     taps = jnp.arange(-15, 17)
     assert abs(float(jnp.sum(weights(0.37 - taps))) - 1) > 1e-8
+
+
+@pytest.mark.medium(reason="second-order stencil checks in both AD modes, 5.5 s cold")
+def test_stencil_at_signed_zero():
+    """Fails if either zero loses its position tangent inside a cell.
+
+    Shift both origins so the central differences stay on the same taps.
+    The 1e-4 step gives second-order truncation error of order 1e-8.
+    """
+    origin = jnp.array([-0.25, -0.375])
+
+    def central_weight(query):
+        _, w = stencil(query, origin, jnp.ones(2))
+        return w[0, 15] * w[1, 15]
+
+    check_grads(
+        central_weight,
+        (jnp.array([0.0, -0.0]),),
+        order=2,
+        modes=("fwd", "rev"),
+        eps=1e-4,
+        rtol=1e-5,
+        atol=1e-7,
+    )
+
+
+def test_bump_edge_curvature():
+    """Fails if differentiating the square root loses curvature near the cut.
+
+    The interior reference is the second derivative of the 72-digit series
+    sum(s**k / k!**2) / I0(12), s = 36 * (1 - (a/4)**2), at the binary64
+    argument. Allow 32 ulps for evaluation and normalization.
+    """
+    a = jnp.array([4.0 - 1e-12, 4.0, 4.5])
+    curvature = jax.vmap(jax.grad(jax.grad(bump)), in_axes=(0, None, None))
+    actual = curvature(a, 8, 12)
+    np.testing.assert_array_max_ulp(actual[0], 0.00831181700796027, maxulp=32)
+    np.testing.assert_array_equal(actual[1:], 0.0)

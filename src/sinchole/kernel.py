@@ -181,11 +181,12 @@ class PrefilteredKernelProfile(AbstractKernelProfile):
 
 
 def flush_subnormal(value):
-    """Replace binary64 subnormals by signed zero using integer bits."""
+    """Flush binary64 subnormals while preserving the tangent at either zero."""
     bits = jax.lax.bitcast_convert_type(value, jnp.int64)
     exponent = (bits >> 52) & 0x7FF
+    fraction = bits & ((1 << 52) - 1)
     zero = jax.lax.bitcast_convert_type(bits & jnp.int64(-(2**63)), jnp.float64)
-    return jnp.where(exponent == 0, zero, value)
+    return jnp.where((exponent == 0) & (fraction != 0), zero, value)
 
 
 def exact_quotient_floor_v1(query, origin, spacing):
@@ -221,6 +222,32 @@ def upper_half_cell(query, origin, spacing):
     return jnp.where(upper, 1.0, 0.0)
 
 
+@jax.custom_jvp
+def _i0_sqrt(inside, beta):
+    """Evaluate the Kaiser numerator on the sanitized support."""
+    return jnp.i0(beta * jnp.sqrt(inside))
+
+
+@_i0_sqrt.defjvp
+def _i0_sqrt_jvp(primals, tangents):
+    """Differentiate in s = beta**2 * inside / 4 to avoid edge cancellation."""
+    inside, beta = primals
+    d_inside, d_beta = tangents
+    factor = (0.5 * beta) ** 2
+    s = factor * inside
+    # d I0(2 sqrt(s)) / ds = I1(2 sqrt(s)) / sqrt(s). Near zero use
+    # sum s**k / (k! (k+1)!) so the next derivative stays well conditioned.
+    small = s < 0.25
+    x = jnp.where(small, s, 0.0)
+    series = 1.0
+    for k in range(10, 0, -1):
+        series = 1.0 + x * series / (k * (k + 1))
+    root = jnp.sqrt(jnp.where(small, 1.0, s))
+    slope = jnp.where(small, series, jax.scipy.special.i1(2.0 * root) / root)
+    ds = factor * d_inside + 0.5 * beta * inside * d_beta
+    return _i0_sqrt(inside, beta), slope * ds
+
+
 def weights(argument):
     """Evaluate raw Kaiser-sinc weights, with safe inactive derivative lanes."""
     active = jnp.abs(argument) < 16.0
@@ -252,7 +279,9 @@ def bump(argument, taps, beta):
     half = taps / 2.0
     active = jnp.abs(argument) < half
     inside = jnp.where(active, 1.0 - (argument / half) ** 2, 1.0)
-    return jnp.where(active, jnp.i0(beta * jnp.sqrt(inside)) / jnp.i0(beta), 0.0)
+    # An integer shape parameter would carry a float0 tangent into the JVP.
+    numerator = _i0_sqrt(inside, jnp.asarray(beta, dtype=inside.dtype))
+    return jnp.where(active, numerator / jnp.i0(beta), 0.0)
 
 
 def bump_stencil(query, origin, spacing, profile, beta, scale):

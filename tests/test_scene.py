@@ -235,13 +235,13 @@ def test_construction_refusals(tone_full):
 def test_gradients_through_the_render(tone_quadrant):
     """Fails if flux or position gradients are wrong, or NaN on a refused render.
 
-    Positions sit away from stencil switch points, where the read is smooth;
-    reverse-mode gradients must match central differences. A refused render
+    Both signed zeros lie inside cells of the odd-tap reflected grid.
+    Both AD modes must match central differences. A refused render
     returns NaN values but finite (zero) gradients, because refused lanes are
     evaluated at a safe substitute position.
     """
     reader = tone_quadrant["reader"]
-    points = jnp.array([[0.07, -0.05], [0.71, 0.52], [-1.13, 0.9]])
+    points = jnp.array([[0.0, -0.05], [0.71, -0.0], [-1.13, 0.9]])
     flux = jnp.array([1.0, 0.6, 1.7])
     renderer = sc.SceneRenderer(reader, 0, points)
     weights = jax.random.uniform(jax.random.key(3), (6, 5))
@@ -250,9 +250,18 @@ def test_gradients_through_the_render(tone_quadrant):
     def score(positions, amounts):
         return jnp.sum(weights * renderer.render_points(positions, amounts).intensity)
 
-    check_grads(score, (points, flux), order=1, modes=["rev"], eps=1e-6, rtol=1e-5)
+    check_grads(
+        score,
+        (points, flux),
+        order=1,
+        modes=["fwd", "rev"],
+        eps=1e-6,
+        rtol=1e-5,
+        atol=1e-7,
+    )
     gradient = jax.grad(score, argnums=(0, 1))(points.at[0, 0].set(7.0), flux)
-    assert all(bool(jnp.all(jnp.isfinite(g))) for g in gradient)
+    for g in gradient:
+        np.testing.assert_array_equal(g, 0.0)
 
 
 @pytest.mark.medium(reason="admits a float32 quadrant and renders it twice, 5 s")
