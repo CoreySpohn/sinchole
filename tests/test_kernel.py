@@ -108,6 +108,7 @@ def test_stencil_at_signed_zero():
     """
     origin = jnp.array([-0.25, -0.375])
 
+    @jax.jit
     def central_weight(query):
         _, w = stencil(query, origin, jnp.ones(2))
         return w[0, 15] * w[1, 15]
