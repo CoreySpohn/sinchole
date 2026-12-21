@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.2](https://github.com/CoreySpohn/sinchole/compare/v0.2.1...v0.2.2) (2026-12-21)
+
+
+### Bug Fixes
+
+* **deps:** require jax 0.12.1, whose jaxlib compiles the read correctly on x86 Linux, and raise the other floors to the oldest releases the tests pass with ([fa6794d](https://github.com/CoreySpohn/sinchole/commit/fa6794d5207aad582ab2b942a031bf34424c21af))
+* **deps:** require optixstuff 7.0.0 and hwoutils 4.0.0, the oldest releases that import together, and drop the hwoutils pin now that PyPI covers it ([d860902](https://github.com/CoreySpohn/sinchole/commit/d860902f6e32f76d46fb0e948456bf7c87688ad4))
+
 ## [0.2.1](https://github.com/CoreySpohn/sinchole/compare/v0.2.0...v0.2.1) (2026-12-19)
 
 
