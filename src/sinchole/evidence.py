@@ -41,7 +41,7 @@ class Reason(IntFlag):
         INCOMPLETE_STENCIL: A kernel stencil would leave the stored table.
         OUTSIDE_DOMAIN: Query lies outside the permitted domain.
         SYMMETRY_UNSUPPORTED: Declared symmetry is not supported.
-        PRECISION_UNAVAILABLE: Required float64 execution is unavailable.
+        PRECISION_UNAVAILABLE: Reserved for existing receipts.
         MEMORY_LIMIT: Static allocation plan exceeds the memory budget.
         NONFINITE_QUERY: Query coordinate is not finite.
         PRODUCT_UNAVAILABLE: Requested product is not available.
@@ -225,8 +225,8 @@ class AdmissionRefused(ValueError):
         """Attach an Admission or a standalone static resource failure.
 
         Args:
-            admission: Refused Admission, or a message describing a standalone
-                memory or precision failure.
+            admission: Refused Admission or a standalone message. Only a
+                MemoryLimit supplies a reason bit without an admission.
         """
         if isinstance(admission, Admission):
             self.admission = admission
@@ -236,10 +236,8 @@ class AdmissionRefused(ValueError):
         else:
             self.admission = None
             self.receipt = None
-            self.reason_bits = int(
-                Reason.MEMORY_LIMIT
-                if isinstance(self, MemoryLimit)
-                else Reason.PRECISION_UNAVAILABLE
+            self.reason_bits = (
+                int(Reason.MEMORY_LIMIT) if isinstance(self, MemoryLimit) else 0
             )
             message = str(admission)
         super().__init__(message)

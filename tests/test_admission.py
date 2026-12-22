@@ -302,8 +302,10 @@ def test_allocation_limits(full_delivery, full_reader):
     """Reject batch and admission allocations past their byte ceilings."""
     memory = sc.MemoryBudget(100_000_000, 1000, 10_000_000, 400_000_000)
     reader = eqx.tree_at(lambda r: r.memory, full_reader, memory)
-    with pytest.raises(sc.MemoryLimit):
+    with pytest.raises(sc.MemoryLimit) as caught:
         read_batch(reader, jnp.zeros((10, 2)), jnp.zeros(10, dtype=jnp.int32))
+    assert caught.value.reason_bits == Reason.MEMORY_LIMIT
+    assert sc.AdmissionRefused("no receipt").reason_bits == 0
     tiny = {**full_delivery, "memory": sc.MemoryBudget(1, 1, 1, 1)}
     with pytest.raises(sc.MemoryLimit):
         sc.admit_grid(**tiny).require()
