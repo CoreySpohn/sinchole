@@ -7,8 +7,6 @@ from optixstuff.grids import Frame, PixelGrid
 
 ep = pytest.importorskip("eyepiece")
 
-import equinox as eqx
-import jax
 import jax.numpy as jnp
 import matplotlib
 
@@ -16,10 +14,13 @@ matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt
 import numpy as np
+from conftest import make_reader, replace_at
 
 import sinchole as sc
 from sinchole import viz
-from sinchole.kernel import KernelProfile, stencil
+from sinchole.evidence import Receipt
+from sinchole.geometry import source_grid
+from sinchole.kernel import KernelProfile, PrefilteredKernelProfile, stencil
 
 # tol_colors builds its palettes with Matplotlib's pending-deprecated set_bad;
 # eyepiece's suite uses the same narrow upstream compatibility filter.
@@ -162,16 +163,41 @@ def test_stencil_known_answer_and_update():
     assert artists == list(result.ax.get_children())
 
 
-def test_stencil_requires_x64():
-    with jax.enable_x64(False):
-        with pytest.raises(ValueError, match="jax_enable_x64"):
-            viz.plot_stencil(0.0, profile=KernelProfile())
-
-
 def test_stencil_callable_samples():
     result = viz.plot_stencil(2.5, profile=KernelProfile(), samples=lambda x: x**2)
     points = result.artists["scatter"][-1].get_offsets()
     np.testing.assert_allclose(points[:, 1], points[:, 0] ** 2)
+
+
+def test_translated_stencil_and_coverage_match_reader(full_delivery):
+    """A 0.025 pitch remains visible at a million lambda/D."""
+    origin = np.full(2, 999999.4625)
+    spacing = np.full(2, 0.025)
+    query = np.full(2, 1e6)
+    base = full_delivery["declared_lattice"]
+    lattice = source_grid(origin, spacing, base.shape, base.frame)
+    reader = make_reader(
+        {
+            **full_delivery,
+            "declared_lattice": lattice,
+            "offsets_xy_lod": origin
+            + np.asarray(full_delivery["indices_xy"]) * spacing,
+            "domain": sc.Domain("box", "closed", [query - 0.1, query], [0, 0]),
+        }
+    )
+    nodes = np.asarray(reader.stencil(jnp.asarray(query)).nodes)
+    np.testing.assert_array_equal(nodes[:, 0], [6, 6])
+    x, y = np.meshgrid(nodes[0], nodes[1])
+    expected = origin + np.column_stack((x.ravel(), y.ravel())) * spacing
+    for result in (
+        viz.plot_stencil_2d(query, lattice, profile=reader.profile),
+        viz.plot_stencil_2d(query, reader),
+    ):
+        np.testing.assert_array_equal(_taps_2d(result)[0], expected)
+    rectangle = viz.plot_coverage(lattice, query=query).artists["ellipse"][-1]
+    np.testing.assert_array_equal(
+        rectangle.get_xy(), origin + (nodes[:, 0] - 0.5) * spacing
+    )
 
 
 @pytest.mark.parametrize(
@@ -182,7 +208,7 @@ def test_stencil_callable_samples():
     ],
 )
 def test_coverage_geometry_and_update(quadrant, origin, expected):
-    lattice = sc.source_grid(
+    lattice = source_grid(
         jnp.array(origin),
         jnp.array([0.25, 0.5]),
         (40, 48),
@@ -303,10 +329,7 @@ def test_residual_local_peak_excludes_pixel_just_outside_source_disk():
         (1, 2), 1, "lod", center=(-1e-8, 0), frame=Frame(500, 6, "circumscribed")
     )
     truth = np.array([[2.0, 100.0]])
-    with jax.enable_x64(False):
-        result = viz.plot_residual(
-            truth + 1, truth, pixels=pixels, source_xy_lod=(0, 0)
-        )
+    result = viz.plot_residual(truth + 1, truth, pixels=pixels, source_xy_lod=(0, 0))
     np.testing.assert_allclose(result.artists["image"].get_array(), 0.5)
     plt.close(result.fig)
 
@@ -351,7 +374,7 @@ def test_read_display_limits_and_colorbar_switch():
 
 
 def test_receipt_zeros_and_nan_counts():
-    receipt = sc.Receipt(
+    receipt = Receipt(
         empirical_local_peak=(0.0, 0.0, np.nan, 2e-5),
         mirror_local_peak=(0.0, 1e-8),
         axis_relative=(np.nan, 3e-7, 0.0),
@@ -500,7 +523,7 @@ def test_spacing_rule_chain_of_numbers():
 
 def test_spacing_rule_reads_products_and_lattice(quadrant_delivery):
     base = quadrant_delivery["products"]
-    products = eqx.tree_at(lambda p: p.sampling_min_nm, base, jnp.array([450.0]))
+    products = replace_at(base, lambda p: p.sampling_min_nm, [450.0])
     result = viz.plot_spacing_rule(products, radius=3.0)
     texts = [t.get_text() for t in result.artists["text"]]
     assert "1.11" in texts[1]
@@ -539,6 +562,6 @@ def test_stencil_viz_source_arguments(tone_full):
     with pytest.raises(ValueError, match="supplies its own"):
         viz.plot_stencil_2d((0.0, 0.0), tone_full["reader"], profile=KernelProfile())
     with pytest.raises(ValueError, match="needs the beta and scale"):
-        viz.plot_stencil_2d((0.0, 0.0), lattice, profile=sc.PrefilteredKernelProfile())
+        viz.plot_stencil_2d((0.0, 0.0), lattice, profile=PrefilteredKernelProfile())
     with pytest.raises(ValueError, match="exactly one"):
         viz.plot_stencil(0.0)

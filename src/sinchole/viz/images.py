@@ -2,8 +2,8 @@
 
 from dataclasses import replace
 
-import jax
 import numpy as np
+from hwoutils.precision import host_build
 from matplotlib.patches import Circle
 from matplotlib.ticker import FuncFormatter
 from optixstuff.grids import PixelGrid
@@ -72,7 +72,6 @@ def plot_read(
     Example::
 
         import numpy as np
-        from optixstuff.grids import PixelGrid
         from sinchole.viz import plot_read
         result = plot_read(np.ones((8, 10)), pixscale_lod=0.25)
         result.update(np.full((8, 10), 2.0))
@@ -154,7 +153,6 @@ def plot_residual(
     Example::
 
         import numpy as np
-        from optixstuff.grids import PixelGrid
         from sinchole.viz import plot_residual
         truth = np.ones((8, 10))
         result = plot_residual(truth + 1e-6, truth, pixscale_lod=0.25)
@@ -167,8 +165,11 @@ def plot_residual(
     ep = _require.eyepiece()
     grid = _display_grid(data.shape, pixscale_lod, pixels)
     # Keep source-disk membership in the static grid's host precision.
-    with jax.enable_x64():
-        x, y = map(np.asarray, grid.coordinates())
+    x, y = host_build(
+        lambda pixels: tuple(np.asarray(v) for v in pixels.coordinates()),
+        grid,
+        what="display coordinates",
+    )
 
     def resolve(values, reference, point):
         if values.shape != data.shape or reference.shape != data.shape:
