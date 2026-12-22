@@ -57,8 +57,10 @@ The same check is available from Python. This example needs a delivery on
 disk.
 
 ```python notest
-from yippy.sinc_tools import validate
+import jax
+from yippy.delivery.tools import validate
 
+jax.config.update("jax_enable_x64", True)
 report = validate("path/to/delivery")
 print(report.summary())
 assert report.passed

@@ -399,7 +399,7 @@ give and in what order, and what it leaves unsaid. The answers, filled in:
   rises by a factor near {glue}`a_growth_n` between $h=0.38$ and $h=0.45$.
 - **Reasons:** every bit of `sc.Reason` is in the table, and a refusal lists all
   that apply.
-- **Order:** precision and memory end the run alone, then semantic checks,
+- **Order:** admission checks the memory budget first, then semantic checks,
   then symmetry, then interior checks, as in the flowchart.
 - **Unsaid:** version 0.1 reads without a certified bound, so the receipt's
   checks are evidence and never a bound.

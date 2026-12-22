@@ -89,8 +89,7 @@ smaller than the smallest normal float64) flush to signed zero with integer bit
 operations, the difference $d=s-o$ is formed once, and the C `fmod`
 remainder $r=\operatorname{fmod}(d,h)$, which takes the sign of $d$ and is
 exact in binary floating point, determines the floor of the exact real quotient: $n=\operatorname{round}((d-r)/h)$,
-minus one when $r\ne0$ and $d<0$. Kernel phases use ordinary float64
-division. The reason this matters is on {doc}`stencil-floor`.
+minus one when $r\ne0$ and $d<0$. Kernel phases use division at the reader precision. The reason this matters is on {doc}`stencil-floor`.
 
 ## Supported numeric range
 
@@ -117,8 +116,12 @@ outside the lattice fail coverage before any gathering.
 
 A read is permitted when the original signed query lies in the declared
 `Domain` (a box or an origin-centered annulus, closed or lower-closed and
-upper-open, never expanded by a tolerance) and every stencil node exists. A
-safe point for compiled fallbacks is chosen from coverage endpoints, box
+upper-open, never expanded by a tolerance) and every stencil node exists.
+For an annulus, each squared coordinate rounds separately before the sum
+rounds to binary64. This keeps the decision at either radius the same in
+plain, compiled and mapped reads.
+
+A safe point for compiled fallbacks is chosen from coverage endpoints, box
 corners and centers, and annulus corner rays, side intersections and axis
 crossings, using the same membership and floor rules as reads. An exotic
 intersection that the finite candidate list cannot resolve refuses with
@@ -196,8 +199,8 @@ the raw profile are these.
   filter for the design band. The filter half-width is 12 nodes for 7 taps
   and 16 otherwise, the filter is one-sided near a table end, and the design
   runs in binary64. Coefficients are stored in the dtype of the samples and
-  the read contracts in float64. A read does not reproduce a stored sample
-  exactly.
+  the read contracts at the reader precision. A read does not reproduce a stored
+  sample exactly.
 - **Design band.** The band on each axis is the largest $\rho/2$ over the
   products, in cycles per node, so the design holds at the shortest declared
   wavelength.
@@ -256,11 +259,12 @@ NumPy queries the reader checks permission, selects taps and subtracts the
 lattice origin before narrowing. Pass translated coordinates in this form
 when their separation is smaller than one binary32 spacing at the origin.
 JAX arrays, including arguments to `jit`, use the represented query for
-permission and tap selection. A binary64 query retains its full precision. Weights and contractions use
-the precision selected at reader construction.
+permission and tap selection. A binary64 query retains its full precision.
+Reader construction selects float64 weights and contractions with JAX x64
+enabled and float32 otherwise. The accuracy checks use x64.
 
 Product declarations keep wavelength, support extent, and photon conversion
-arrays in host float64 in both lanes. If a PyTree update replaces one of
+arrays in host float64. If a PyTree update replaces one of
 these arrays with a narrower floating dtype, raw and prefiltered reader
 construction raises `hwoutils.precision.PrecisionError` and names the field.
 An integer array, complex array, or non-array in one of these fields is a
@@ -280,7 +284,7 @@ uses `nextafter` in that original dtype at the converted scale.
 
 ## Compilation, identity and provenance
 
-`read_batch(reader, source_xy_lod, product_index)` takes float64 `[Q, 2]`
+`read_batch(reader, source_xy_lod, product_index)` takes `[Q, 2]`
 positions and int32 `[Q]` product indices and maps serial chunks. Static
 metadata stays unbatched, and an empty batch performs no interpolation.
 `eqx.filter_jit` and an outer `jax.vmap` are supported, but an outer mapped

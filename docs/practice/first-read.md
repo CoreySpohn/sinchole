@@ -165,7 +165,8 @@ print("receipt:", admission.receipt.identity[:16], "...")
 The grid is admitted and no reason bits are set. The receipt is the small
 record of what admission checked and decided: its identity is a hash of the
 data, the declarations and their provenance, so readmitting changed data
-gives a new identity.
+gives a new identity. `admission.require()` returns the admitted grid or
+raises an exception with the reasons for refusal.
 
 ## What does one read return?
 
@@ -174,6 +175,10 @@ profile, a `ReadPolicy` (which says whether a read must carry a certified
 error bound), a `Tiling` (how many detector pixels one read handles at a
 time, which sets its scratch memory) and a memory budget (the byte ceilings
 that reads and admission may not exceed).
+
+This example constructs the raw reader directly. To let the profile select
+the reader, use `sc.make_reader(grid, domain, profile=profile, memory=memory)`
+with the profile used for admission.
 
 ```{code-cell} python
 reader = sc.Interpolator(

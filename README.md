@@ -14,9 +14,14 @@ Bounded-policy reads always refuse in this version.
 Documentation: <https://sinchole.readthedocs.io>.
 
 Install with `pip install sinchole`. Enable JAX x64 before creating arrays or
-readers. Samples remain float32 or float64; gathered pixels, weights and
-contractions use float64. No weight, DC, flux or photon-unit normalization is
-applied by the reader.
+readers for the supported 64-bit workflow. Samples can stay in float32
+storage while gathered pixels, weights and contractions use float64.
+
+With x64 disabled, sinchole accepts reader construction and uses float32
+for weights and contractions. This mode is outside the 64-bit accuracy
+checks. A scene that explicitly requests `accumulate="float64"` raises
+`hwoutils.PrecisionError` with a float32 reader. The reader applies no
+weight, DC, flux or photon-unit normalization.
 
 ## Minimal example
 
@@ -125,7 +130,7 @@ The profile combines `kaiser_w16_beta12_raw_v1` with
 `exact_quotient_floor_v1`. Queries flush subnormals to signed zero with integer
 bit operations. After one rounded subtraction `d = q - origin`, an IEEE
 remainder determines the exact-real quotient floor. The signed stencil is
-`floor - 15` through `floor + 16`; kernel phases use ordinary float64 division.
+`floor - 15` through `floor + 16`. Kernel phases use the reader precision.
 All taps, including zero-weight endpoints, must be present. Permission is
 checked at the original signed query, with no expanded boundaries.
 
@@ -222,14 +227,15 @@ coefficients in place of the samples (its `grid.stored` is
 `"prefiltered_coefficients"`), so resident memory stays at one table.
 
 `SceneRenderer(reader, product_index, source_xy_lod, margin_nodes=1,
-accumulate="float64")` renders many sources as one contraction over the
+accumulate=None)` renders many sources as one contraction over the
 coefficient images they touch, with `render_points(source_xy_lod, flux)` and
 `render_raster(scene, x_lod, y_lod)`. On a mirror-symmetric grid it holds one
-quarter of the touched images and flips four partial images. The default
-contraction is binary64 for float32 and float64 storage, so the result equals
-the flux-weighted sum of single reads to binary64 rounding;
-`accumulate="storage"` contracts a float32 table in float32, about twice as
-fast.
+quarter of the touched images and flips four partial images. With x64 enabled,
+the default contraction uses binary64 for either storage dtype. The result
+equals the flux-weighted sum of single reads to binary64 rounding.
+With x64 disabled, the default uses storage precision. To require binary64,
+pass `accumulate="float64"`. To contract a float32 table in float32 even
+with x64 enabled, pass `accumulate="storage"`.
 
 ## License
 

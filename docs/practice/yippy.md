@@ -107,8 +107,7 @@ argument, so it has no interior check images, and the starter has
 
 `"sinc"`
 : Strict sinchole reads. The constructor raises if the delivery is not a
-  versioned sinc delivery, if JAX 64-bit
-  mode is off, or if admission refuses the grid.
+  versioned sinc delivery or if admission refuses the grid.
 
 `"auto"`
 : The sinchole reader serves reads when the delivery is a versioned sinc delivery and admission
@@ -194,19 +193,18 @@ products (`stellar_intens.fits` and the others of a YIP package) in
 therefore include them. The public starter holds none, so it is read through
 yippy's router (`route_interpolation`), which returns the sinc backend
 without them, and `yippy-sinc validate` checks its files either way. The
-example below is not executed on this page, because the starter's release
-asset is not published yet, and it follows the quickstart on yippy's schema
+example below is not executed on this page, because the starter is not
+distributed with yippy, and it follows the quickstart on yippy's schema
 page.
 
 ```python notest
 import jax
 
-from yippy.datasets import fetch_sinc_starter
-from yippy.sinc_routing import route_interpolation
+from yippy.delivery.routing import route_interpolation
 
 jax.config.update("jax_enable_x64", True)
 
-path = fetch_sinc_starter()
+path = "path/to/delivery"
 _, backend, info = route_interpolation(
     path,
     requested="sinc",  # strict: raise instead of falling back to blend
@@ -328,7 +326,9 @@ commands that a designer needs.
 `yippy-sinc validate <dir>`
 : Runs the yippy integrity checks and then sinchole admission with 64-bit
   arithmetic, and exits 0 on a pass, 1 on a failure and 2 on a usage error.
-  The Python form is `yippy.sinc_tools.validate()`.
+  The CLI enables 64-bit arithmetic. In Python, enable JAX x64 before
+  calling `yippy.delivery.tools.validate()` or it raises
+  `hwoutils.PrecisionError`.
 
 ## What did this page establish?
 
