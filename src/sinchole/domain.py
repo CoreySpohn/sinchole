@@ -111,7 +111,9 @@ class Domain(eqx.Module):
         query = flush_subnormal(jax.lax.stop_gradient(source_xy_lod))
         if query.dtype == jnp.float64:
             if self.kind == "annulus":
-                return self._within_radii(jnp.sum(query**2), xp=jnp)
+                # Match host rounding at a radius even when XLA can fuse the sum.
+                squares = jax.lax.optimization_barrier(query**2)
+                return self._within_radii(jnp.sum(squares), xp=jnp)
             lower, upper = self.limits_xy_lod
             high = query <= upper if self.boundary == "closed" else query < upper
             return jnp.all((query >= lower) & high)

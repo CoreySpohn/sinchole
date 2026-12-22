@@ -112,3 +112,22 @@ def test_runtime_domain_uses_represented_position(kind, precision):
         assert bool(runtime(jnp.asarray(point, dtype=precision))) == (
             precision == np.float32
         )
+
+
+def test_annular_edges_match_host_under_transforms():
+    """Fails if fused squares and addition change a decision at either radius."""
+    radii = np.array([0.9, 3.7])
+    domain = sc.Domain("annulus", "closed", np.zeros((2, 2)), radii)
+    angles = np.random.default_rng(0).uniform(0, 2 * np.pi, 2000)
+    points = np.repeat(radii, 1000)[:, None] * np.column_stack(
+        (np.cos(angles), np.sin(angles))
+    )
+    expected = domain.contains(points)
+    queries = jnp.asarray(points)
+    for contains in (
+        domain.contains,
+        eqx.filter_jit(domain.contains),
+        eqx.filter_jit(jax.vmap(domain.contains)),
+        eqx.filter_jit(lambda q: jax.lax.map(domain.contains, q)),
+    ):
+        np.testing.assert_array_equal(contains(queries), expected)
