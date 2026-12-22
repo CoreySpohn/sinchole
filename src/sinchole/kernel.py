@@ -7,6 +7,7 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
+from hwoutils.kernels import i0_sqrt, kaiser_sinc
 from hwoutils.leaves import is_traced
 from hwoutils.precision import float_dtype, like
 
@@ -390,19 +391,16 @@ def float32_stencil_start(profile, query, origin, spacing, size, reflected):
 
 
 def weights(argument):
-    """Evaluate raw Kaiser-sinc weights, with safe inactive derivative lanes.
+    """Evaluate the raw weights of the W=16, beta=12 profile.
 
     Args:
         argument: Distance from the query to each tap, in nodes. The weight is
             zero where the magnitude is 16 or more.
 
     Returns:
-        Weights, shaped like ``argument``.
+        Weights, shaped like ``argument``. They are not rescaled to add to 1.
     """
-    active = jnp.abs(argument) < 16.0
-    inside = jnp.where(active, 1.0 - (argument / 16.0) ** 2, like(1, argument))
-    window = jnp.i0(12.0 * jnp.sqrt(inside)) / jnp.i0(like(12.0, argument))
-    return jnp.where(active, jnp.sinc(argument) * window, like(0, argument))
+    return kaiser_sinc(argument, 16, 12.0)
 
 
 def stencil(query, origin, spacing):
@@ -419,32 +417,6 @@ def stencil(query, origin, spacing):
     """
     result = read_stencil(KernelProfile(), query, origin, spacing)
     return result.nodes, result.weights
-
-
-@jax.custom_jvp
-def _i0_sqrt(inside, beta):
-    """Evaluate the Kaiser numerator on the sanitized support."""
-    return jnp.i0(beta * jnp.sqrt(inside))
-
-
-@_i0_sqrt.defjvp
-def _i0_sqrt_jvp(primals, tangents):
-    """Differentiate in s = beta**2 * inside / 4 to avoid edge cancellation."""
-    inside, beta = primals
-    d_inside, d_beta = tangents
-    factor = (0.5 * beta) ** 2
-    s = factor * inside
-    # d I0(2 sqrt(s)) / ds = I1(2 sqrt(s)) / sqrt(s). Near zero use
-    # sum s**k / (k! (k+1)!) so the next derivative stays well conditioned.
-    small = s < 0.25
-    x = jnp.where(small, s, 0.0)
-    series = 1.0
-    for k in range(10, 0, -1):
-        series = 1.0 + x * series / (k * (k + 1))
-    root = jnp.sqrt(jnp.where(small, 1.0, s))
-    slope = jnp.where(small, series, jax.scipy.special.i1(2.0 * root) / root)
-    ds = factor * d_inside + 0.5 * beta * inside * d_beta
-    return _i0_sqrt(inside, beta), slope * ds
 
 
 def bump(argument, taps, beta):
@@ -470,7 +442,7 @@ def bump(argument, taps, beta):
     active = jnp.abs(argument) < half
     inside = jnp.where(active, 1.0 - (argument / half) ** 2, like(1, argument))
     # Integer beta would otherwise carry a float0 tangent into the JVP.
-    numerator = _i0_sqrt(inside, jnp.asarray(beta, dtype=jnp.result_type(inside, beta)))
+    numerator = i0_sqrt(inside, jnp.asarray(beta, dtype=jnp.result_type(inside, beta)))
     return jnp.where(active, numerator / jnp.i0(beta), like(0, argument))
 
 
