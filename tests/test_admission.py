@@ -8,25 +8,32 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from conftest import analytic, delivery, make_reader
+from conftest import analytic, delivery, make_reader, replace_at
+from hwoutils.leaves import HostTable
+from hwoutils.precision import PrecisionError
 
 import sinchole as sc
-from sinchole.geometry import origin_xy, spacing_xy
+from sinchole.evidence import Reason
+from sinchole.geometry import origin_xy, source_grid, spacing_xy
+from sinchole.grid import CheckSet, Reflection
+from sinchole.kernel import PrefilteredKernelProfile
+from sinchole.reader import Interpolator, read_batch
 
 
 def changed(data, key, where, value):
-    return {**data, key: eqx.tree_at(where, data[key], value)}
+    return {**data, key: replace_at(data[key], where, value)}
 
 
 @pytest.mark.parametrize(
     "case,reason",
     [
-        ("duplicate", sc.Reason.GRID_DUPLICATE),
-        ("missing", sc.Reason.GRID_INCOMPLETE),
-        ("offset", sc.Reason.GRID_NONUNIFORM),
-        ("negative", sc.Reason.DATA_INVALID),
-        ("premise", sc.Reason.METADATA_MISSING),
-        ("support", sc.Reason.UNKNOWN_BANDWIDTH),
+        ("duplicate", Reason.GRID_DUPLICATE),
+        ("missing", Reason.GRID_INCOMPLETE),
+        ("offset", Reason.GRID_NONUNIFORM),
+        ("negative", Reason.DATA_INVALID),
+        ("premise", Reason.METADATA_MISSING),
+        ("support", Reason.UNKNOWN_BANDWIDTH),
+        ("disjoint_support", Reason.UNKNOWN_BANDWIDTH | Reason.INCOMPLETE_STENCIL),
     ],
 )
 def test_grid_and_evidence_refusals(full_delivery, case, reason):
@@ -39,7 +46,8 @@ def test_grid_and_evidence_refusals(full_delivery, case, reason):
         data["indices_xy"] = data["indices_xy"][1:]
         data["offsets_xy_lod"] = data["offsets_xy_lod"][1:]
     elif case == "offset":
-        data["offsets_xy_lod"] = data["offsets_xy_lod"].at[0, 0].add(1e-10)
+        data["offsets_xy_lod"] = np.array(data["offsets_xy_lod"], dtype=np.float64)
+        data["offsets_xy_lod"][0, 0] += 1e-10
     elif case == "negative":
         data["intensity_nodes"] = data["intensity_nodes"].at[0, 0, 0, 0].set(-1)
     elif case == "premise":
@@ -56,8 +64,12 @@ def test_grid_and_evidence_refusals(full_delivery, case, reason):
             lambda p: p.support_evidence,
             jnp.zeros(1, dtype=jnp.int32),
         )
+        if case == "disjoint_support":
+            data["domain"] = sc.Domain(
+                "box", "closed", [[100, 100], [101, 101]], [0, 0]
+            )
     result = sc.admit_grid(**data)
-    assert not result.admitted and result.reason_bits & reason
+    assert not result.admitted and result.reason_bits & reason == reason
     with pytest.raises(sc.AdmissionRefused) as error:
         result.require()
     assert error.value.receipt is result.receipt
@@ -66,12 +78,12 @@ def test_grid_and_evidence_refusals(full_delivery, case, reason):
 @pytest.mark.parametrize(
     "case,reason",
     [
-        ("normalization", sc.Reason.NORMALIZATION_UNSUPPORTED),
-        ("conflict", sc.Reason.METADATA_CONFLICT),
-        ("frame", sc.Reason.FRAME_UNSUPPORTED),
-        ("halo", sc.Reason.INCOMPLETE_STENCIL),
-        ("memory", sc.Reason.MEMORY_LIMIT),
-        ("layout", sc.Reason.LAYOUT_UNSUPPORTED),
+        ("normalization", Reason.NORMALIZATION_UNSUPPORTED),
+        ("conflict", Reason.METADATA_CONFLICT),
+        ("frame", Reason.FRAME_UNSUPPORTED),
+        ("halo", Reason.INCOMPLETE_STENCIL),
+        ("memory", Reason.MEMORY_LIMIT),
+        ("layout", Reason.LAYOUT_UNSUPPORTED),
     ],
 )
 def test_metadata_geometry_resources(full_delivery, case, reason):
@@ -97,7 +109,7 @@ def test_metadata_geometry_resources(full_delivery, case, reason):
         data["memory"] = sc.MemoryBudget(1, 1, 1, 1)
     else:
         r = data["reflection"]
-        data["reflection"] = sc.Reflection(
+        data["reflection"] = Reflection(
             "radial",
             r.axes,
             r.declaration_id,
@@ -114,12 +126,12 @@ def test_metadata_geometry_resources(full_delivery, case, reason):
 @pytest.mark.parametrize(
     "case,reason",
     [
-        ("missing", sc.Reason.SYMMETRY_CHECK_MISSING),
-        ("invalid", sc.Reason.SYMMETRY_REFERENCE_INVALID),
-        ("failed", sc.Reason.SYMMETRY_CHECK_FAILED),
-        ("declaration", sc.Reason.SYMMETRY_UNSUPPORTED),
-        ("center", sc.Reason.FRAME_UNSUPPORTED),
-        ("origin", sc.Reason.GRID_NONUNIFORM),
+        ("missing", Reason.SYMMETRY_CHECK_MISSING),
+        ("invalid", Reason.SYMMETRY_REFERENCE_INVALID),
+        ("failed", Reason.SYMMETRY_CHECK_FAILED),
+        ("declaration", Reason.SYMMETRY_UNSUPPORTED),
+        ("center", Reason.FRAME_UNSUPPORTED),
+        ("origin", Reason.GRID_NONUNIFORM),
     ],
 )
 def test_quadrant_refusals(quadrant_delivery, case, reason):
@@ -133,14 +145,20 @@ def test_quadrant_refusals(quadrant_delivery, case, reason):
             data,
             "mirror_checks",
             lambda c: c.intensity,
-            data["mirror_checks"].intensity.at[0, 0, 0].set(jnp.nan),
+            np.where(
+                np.indices(data["mirror_checks"].intensity.shape).sum(axis=0) == 0,
+                np.nan,
+                np.asarray(data["mirror_checks"].intensity),
+            ),
         )
     elif case == "failed":
         data = changed(
             data,
             "mirror_checks",
             lambda c: c.intensity,
-            data["mirror_checks"].intensity.at[0, 0, 0].add(0.1),
+            np.asarray(data["mirror_checks"].intensity)
+            + (np.indices(data["mirror_checks"].intensity.shape).sum(axis=0) == 0)
+            * 0.1,
         )
     elif case == "declaration":
         data = changed(data, "reflection", lambda r: r.axes, jnp.array([True, False]))
@@ -151,7 +169,7 @@ def test_quadrant_refusals(quadrant_delivery, case, reason):
         )
     else:
         grid = data["declared_lattice"]
-        data["declared_lattice"] = sc.source_grid(
+        data["declared_lattice"] = source_grid(
             [0.25, 0.0], spacing_xy(grid), grid.shape, grid.frame
         )
     result = sc.admit_grid(**data)
@@ -173,7 +191,7 @@ def test_literal_sampling_threshold(full_delivery, pitch, campaign, margin, nyqu
     grid = full_delivery["declared_lattice"]
     data = dict(
         full_delivery,
-        declared_lattice=sc.source_grid(
+        declared_lattice=source_grid(
             origin_xy(grid), [pitch, pitch], grid.shape, grid.frame
         ),
     )
@@ -189,8 +207,8 @@ def test_literal_sampling_threshold(full_delivery, pitch, campaign, margin, nyqu
         "box", "closed", jnp.stack((midpoint - 0.1, midpoint + 0.1)), jnp.zeros(2)
     )
     result = sc.admit_grid(**data)
-    assert bool(result.reason_bits & sc.Reason.KERNEL_MARGIN_FAIL) == margin
-    assert bool(result.reason_bits & sc.Reason.NYQUIST_FAIL) == nyquist
+    assert bool(result.reason_bits & Reason.KERNEL_MARGIN_FAIL) == margin
+    assert bool(result.reason_bits & Reason.NYQUIST_FAIL) == nyquist
     assert result.admitted == (not margin and not nyquist)
 
 
@@ -211,12 +229,13 @@ def test_shuffled_coordinates_and_float32_offsets(full_delivery):
     assert "exact_quotient_floor_v1" in result.receipt.profile_id
 
 
+@pytest.mark.float64_only(reason="Float64 reference roundoff for empirical residuals")
 def test_checkset_is_empirical(full_delivery):
     """Fails if independent residuals become a bound or lose their scope."""
     positions = jnp.array([[0.13, -0.21], [-0.21, 0.13]])
     truth = jax.vmap(analytic)(positions)
     peaks = jnp.array([3.0, 4.0])
-    checks = sc.CheckSet(
+    checks = CheckSet(
         positions,
         truth,
         jnp.zeros(2, dtype=jnp.int32),
@@ -227,7 +246,7 @@ def test_checkset_is_empirical(full_delivery):
     )
     data = {**full_delivery, "checks": checks}
     admission = sc.admit_grid(**data)
-    reader = sc.Interpolator(
+    reader = Interpolator(
         admission.require(),
         data["domain"],
         sc.KernelProfile(),
@@ -235,7 +254,7 @@ def test_checkset_is_empirical(full_delivery):
         sc.Tiling(),
         data["memory"],
     )
-    result = eqx.filter_jit(sc.read_batch)(reader, positions, checks.product_index)
+    result = eqx.filter_jit(read_batch)(reader, positions, checks.product_index)
     residual = jnp.max(jnp.abs(result.intensity - truth), axis=(1, 2))
     np.testing.assert_allclose(
         admission.receipt.empirical_absolute, residual, atol=3e-15, rtol=0
@@ -246,23 +265,58 @@ def test_checkset_is_empirical(full_delivery):
     np.testing.assert_array_equal(
         result.empirical_max_abs, jnp.full(2, admission.receipt.empirical_max_abs)
     )
-    assert bool(jnp.all((result.reason_bits & sc.Reason.EMPIRICAL_ONLY) != 0))
+    assert bool(jnp.all((result.reason_bits & Reason.EMPIRICAL_ONLY) != 0))
     assert bool(jnp.all(jnp.isinf(result.abs_error_bound)))
 
 
-def test_precision_and_allocation_limits(full_delivery, full_reader):
-    """Fails if x64-off silently truncates or batches allocate past byte ceilings."""
+def test_reader_after_disabling_x64(full_reader):
+    """Disabling x64 preserves float32 reads and refuses resident float64 leaves."""
     with jax.enable_x64(False):
-        admission = sc.admit_grid(**full_delivery)
-        assert admission.reason_bits == sc.Reason.PRECISION_UNAVAILABLE
-        with pytest.raises(sc.PrecisionUnavailable):
-            admission.require()
-        with pytest.raises(sc.PrecisionUnavailable):
-            full_reader.read(jnp.array([0.0, 0.0]), jnp.int32(0))
+        query, product = jnp.zeros(2), jnp.int32(0)
+        for read in (full_reader.read, eqx.filter_jit(full_reader.read)):
+            if full_reader.grid.intensity.dtype == np.float64:
+                with pytest.raises(PrecisionError, match="requires float64"):
+                    read(query, product)
+            else:
+                assert read(query, product).accepted
+
+
+@pytest.mark.parametrize(
+    "profile",
+    [sc.KernelProfile(), PrefilteredKernelProfile()],
+    ids=["raw", "prefiltered"],
+)
+@pytest.mark.parametrize(
+    "value,error,message",
+    [
+        (
+            HostTable(np.array([500], dtype=np.float32)),
+            PrecisionError,
+            r"Products\.sampling_min_nm must be float64, got float32",
+        ),
+        (np.array([500], dtype=np.complex64), TypeError, "real values"),
+    ],
+)
+def test_grid_rejects_invalid_sampling_precision(profile, value, error, message):
+    """Validate float64 metadata on every path into an admitted grid.
+
+    A host table is a static field, so no pytree update reaches it; a
+    rebuilt grid refuses a float32 table and a complex value.
+    """
+    data = delivery(shape=(2, 2))
+    grid = sc.admit_grid(**data, profile=profile).require()
+    with pytest.raises(TypeError, match="not a leaf"):
+        eqx.tree_at(lambda g: g.products.sampling_min_nm, grid, value)
+    with pytest.raises(error, match=message):
+        replace_at(grid, lambda g: g.products.sampling_min_nm, value)
+
+
+def test_allocation_limits(full_delivery, full_reader):
+    """Reject batch and admission allocations past their byte ceilings."""
     memory = sc.MemoryBudget(100_000_000, 1000, 10_000_000, 400_000_000)
     reader = eqx.tree_at(lambda r: r.memory, full_reader, memory)
     with pytest.raises(sc.MemoryLimit):
-        sc.read_batch(reader, jnp.zeros((10, 2)), jnp.zeros(10, dtype=jnp.int32))
+        read_batch(reader, jnp.zeros((10, 2)), jnp.zeros(10, dtype=jnp.int32))
     tiny = {**full_delivery, "memory": sc.MemoryBudget(1, 1, 1, 1)}
     with pytest.raises(sc.MemoryLimit):
         sc.admit_grid(**tiny).require()
@@ -274,6 +328,6 @@ def test_axis_invariance_and_odd_detector(quadrant_delivery):
     # The independent mirrors use (1,1); alter a different axis node only.
     data["intensity_nodes"] = data["intensity_nodes"].at[0, 0, 0, 0].add(0.01)
     result = sc.admit_grid(**data)
-    assert result.reason_bits & sc.Reason.SYMMETRY_CHECK_FAILED
+    assert result.reason_bits & Reason.SYMMETRY_CHECK_FAILED
     odd = delivery(quadrant=True, shape=(7, 5))
     assert make_reader(odd).grid.reflection.check_passed[0]

@@ -1,12 +1,16 @@
 """Kernel profiles, their weights and reproducible stencil selection."""
 
 from abc import abstractmethod
+from typing import ClassVar
 
 import equinox as eqx
 import jax
 import jax.numpy as jnp
+import numpy as np
+from hwoutils.leaves import is_traced
+from hwoutils.precision import float_dtype, like
 
-from sinchole._types import Boolean, check_static
+from sinchole._types import Boolean
 
 # Stored nodes a prefiltered read needs beyond its outermost tap on each side.
 PREFILTER_HALO = 6
@@ -18,10 +22,15 @@ class AbstractKernelProfile(eqx.Module):
     A read at query phase t = (q - origin) / spacing uses the ``taps`` consecutive
     nodes that start at ``stencil_start``. Coverage additionally requires ``halo``
     stored nodes beyond the first and the last tap.
+
+    Attributes:
+        name: Profile name, part of the arithmetic identity.
+        floor_rule: Name of the floor rule used to select the first tap.
+        taps: Taps per source axis in one read.
     """
 
     name: eqx.AbstractVar[str]
-    floor_rule: eqx.AbstractVar[str]
+    floor_rule: ClassVar[str] = "exact_quotient_floor_v1"
     # Taps per source axis in one read: a field or a property of the subclass.
     taps: eqx.AbstractVar[int]
 
@@ -42,11 +51,28 @@ class AbstractKernelProfile(eqx.Module):
 
     @abstractmethod
     def stencil_start(self, query, origin, spacing):
-        """Return the float first tap index of a prevalidated query, per axis."""
+        """Return the float first tap index of a prevalidated query, per axis.
+
+        Args:
+            query: Query coordinates, one per axis, in the unit of ``origin``.
+            origin: Coordinate of node zero, per axis.
+            spacing: Node spacing, per axis, in the unit of ``origin``.
+
+        Returns:
+            Float index of the first tap, per axis.
+        """
 
     @abstractmethod
     def minimum_size(self, reflected: bool) -> int:
-        """Smallest stored node count per axis that can serve any read."""
+        """Smallest stored node count per axis that can serve any read.
+
+        Args:
+            reflected: Whether the table is stored for non-negative positions
+                only and read by reflection.
+
+        Returns:
+            The smallest stored node count per axis.
+        """
 
     @property
     def coverage_margins(self):
@@ -71,18 +97,14 @@ class KernelProfile(AbstractKernelProfile):
     Squared radius limits and boundary-scale coordinates neither underflow nor
     overflow; negligible coordinate squares may round to zero without changing
     membership. Queries far outside the lattice fail coverage before gathering.
+
+    Attributes:
+        name: Profile name; only ``kaiser_w16_beta12_raw_v1`` is supported.
+        floor_rule: Floor rule name; only ``exact_quotient_floor_v1`` is
+            supported.
     """
 
-    name: str = eqx.field(static=True, default="kaiser_w16_beta12_raw_v1")
-    floor_rule: str = eqx.field(static=True, default="exact_quotient_floor_v1")
-
-    def __check_init__(self):
-        """Validate the declared structure before numerical use."""
-        check_static(self)
-        if self.name != "kaiser_w16_beta12_raw_v1":
-            raise ValueError("Unsupported kernel profile")
-        if self.floor_rule != "exact_quotient_floor_v1":
-            raise ValueError("Unsupported floor rule")
+    name: ClassVar[str] = "kaiser_w16_beta12_raw_v1"
 
     @property
     def identity(self):
@@ -105,11 +127,29 @@ class KernelProfile(AbstractKernelProfile):
         return 0.76
 
     def stencil_start(self, query, origin, spacing):
-        """Return the float first tap index, 15 nodes below the exact floor."""
+        """Return the float first tap index, 15 nodes below the exact floor.
+
+        Args:
+            query: Query coordinates, one per axis, in the unit of ``origin``.
+            origin: Coordinate of node zero, per axis.
+            spacing: Node spacing, per axis, in the unit of ``origin``.
+
+        Returns:
+            Float index of the first tap, per axis.
+        """
         return exact_quotient_floor_v1(query, origin, spacing) - 15.0
 
     def minimum_size(self, reflected):
-        """Smallest stored node count per axis that can serve any read."""
+        """Smallest stored node count per axis that can serve any read.
+
+        Args:
+            reflected: Whether the table is stored for non-negative positions
+                only and read by reflection.
+
+        Returns:
+            The smallest stored node count per axis: 17 with reflection, else
+            32.
+        """
         return 17 if reflected else 32
 
 
@@ -124,19 +164,19 @@ class PrefilteredKernelProfile(AbstractKernelProfile):
     Odd tap counts center the stencil on the nearest node (halves round up), even
     counts on the cell that holds the query. The filter half-width (12 nodes at
     7 taps, 16 otherwise) and the halo are fixed for this profile name.
+
+    Attributes:
+        name: Profile name; only ``kaiser_bessel_prefiltered_v1`` is supported.
+        floor_rule: Floor rule name; only ``exact_quotient_floor_v1`` is
+            supported.
+        taps: Taps per source axis in one read, an integer from 5 to 10.
     """
 
-    name: str = eqx.field(static=True, default="kaiser_bessel_prefiltered_v1")
-    floor_rule: str = eqx.field(static=True, default="exact_quotient_floor_v1")
+    name: ClassVar[str] = "kaiser_bessel_prefiltered_v1"
     taps: int = eqx.field(static=True, default=7)
 
     def __check_init__(self):
         """Validate the declared structure before numerical use."""
-        check_static(self)
-        if self.name != "kaiser_bessel_prefiltered_v1":
-            raise ValueError("Unsupported kernel profile")
-        if self.floor_rule != "exact_quotient_floor_v1":
-            raise ValueError("Unsupported floor rule")
         if type(self.taps) is not int or not 5 <= self.taps <= 10:
             raise ValueError("Prefiltered reads support 5 to 10 taps per axis")
 
@@ -164,7 +204,16 @@ class PrefilteredKernelProfile(AbstractKernelProfile):
         return 0.64
 
     def stencil_start(self, query, origin, spacing):
-        """Return the float first tap index from exact floor and half-cell tests."""
+        """Return the float first tap index from exact floor and half-cell tests.
+
+        Args:
+            query: Query coordinates, one per axis, in the unit of ``origin``.
+            origin: Coordinate of node zero, per axis.
+            spacing: Node spacing, per axis, in the unit of ``origin``.
+
+        Returns:
+            Float index of the first tap, per axis.
+        """
         floor = exact_quotient_floor_v1(query, origin, spacing)
         if self.taps % 2 == 0:
             return floor - (self.taps // 2 - 1)
@@ -175,18 +224,38 @@ class PrefilteredKernelProfile(AbstractKernelProfile):
 
         Every coefficient node needs the full filter half-width on at least one
         side, so the signed table spans at least 2 * filter_half_width + 1 nodes.
+
+        Args:
+            reflected: Whether the table is stored for non-negative positions
+                only and read by reflection.
+
+        Returns:
+            The smallest stored node count per axis.
         """
         signed = max(2 * self.filter_half_width + 1, self.taps + 2 * self.halo)
         return (signed + 2) // 2 if reflected else signed
 
 
 def flush_subnormal(value):
-    """Flush binary64 subnormals while preserving the tangent at either zero."""
-    bits = jax.lax.bitcast_convert_type(value, jnp.int64)
-    exponent = (bits >> 52) & 0x7FF
-    fraction = bits & ((1 << 52) - 1)
-    zero = jax.lax.bitcast_convert_type(bits & jnp.int64(-(2**63)), jnp.float64)
-    return jnp.where((exponent == 0) & (fraction != 0), zero, value)
+    """Replace subnormals by signed zero using integer bits.
+
+    Args:
+        value: Float32 or float64 array.
+
+    Returns:
+        The array with each subnormal replaced by a zero of the same sign.
+    """
+    if value.dtype == jnp.float32:
+        integer, fraction, exponent_mask = jnp.int32, 23, 0xFF
+    else:
+        integer, fraction, exponent_mask = jnp.int64, 52, 0x7FF
+    bits = jax.lax.bitcast_convert_type(value, integer)
+    exponent = (bits >> fraction) & exponent_mask
+    sign = jnp.iinfo(integer).min
+    zero = jax.lax.bitcast_convert_type(bits & sign, value.dtype)
+    # Rebuilding either exact zero from bits would discard its tangent.
+    subnormal = (exponent == 0) & ((bits & ((1 << fraction) - 1)) != 0)
+    return jnp.where(subnormal, zero, value)
 
 
 def exact_quotient_floor_v1(query, origin, spacing):
@@ -195,6 +264,15 @@ def exact_quotient_floor_v1(query, origin, spacing):
     Query subnormals become signed zero before the single subtraction d=q-o.
     Callers must check the resulting float index range before integer conversion.
     The remainder determines the side of a cell edge without reciprocal rounding.
+
+    Args:
+        query: Query coordinates, in the unit of ``origin``.
+        origin: Coordinate of node zero.
+        spacing: Node spacing, in the unit of ``origin``.
+
+    Returns:
+        Float array, shaped like ``query``, of the integer floor of
+        (query - origin) / spacing.
     """
     # For nonzero origins >=1e-6, adjacent cancellation is >=2**-73;
     # with zero origin, flushed nonzero q is normal. If |d| < h, r=d;
@@ -203,7 +281,8 @@ def exact_quotient_floor_v1(query, origin, spacing):
     difference = flush_subnormal(query) - origin
     remainder = jnp.fmod(difference, spacing)
     quotient = jnp.round((difference - remainder) / spacing)
-    return quotient - jnp.where((remainder != 0) & (difference < 0), 1.0, 0.0)
+    below = (remainder != 0) & (difference < 0)
+    return quotient - below.astype(quotient.dtype)
 
 
 def upper_half_cell(query, origin, spacing):
@@ -212,6 +291,14 @@ def upper_half_cell(query, origin, spacing):
     fmod is exact and doubling is exact, so the comparison has no rounding. For
     negative differences the remainder lies in (-h, 0] and the fraction is
     (r + h) / h unless r is zero.
+
+    Args:
+        query: Query coordinates, in the unit of ``origin``.
+        origin: Coordinate of node zero.
+        spacing: Node spacing, in the unit of ``origin``.
+
+    Returns:
+        Float array, shaped like ``query``, of 1.0 or 0.0.
     """
     difference = flush_subnormal(query) - origin
     remainder = jnp.fmod(difference, spacing)
@@ -219,7 +306,119 @@ def upper_half_cell(query, origin, spacing):
     upper = jnp.where(
         difference >= 0, doubled >= spacing, (remainder != 0) & (doubled >= -spacing)
     )
-    return jnp.where(upper, 1.0, 0.0)
+    return upper.astype(difference.dtype)
+
+
+def _float32_ceiling(value):
+    """First binary32 value at or above a host binary64 boundary."""
+    rounded = np.asarray(value, dtype=np.float32)
+    return np.where(rounded < value, np.nextafter(rounded, np.float32(np.inf)), rounded)
+
+
+def _relative_phase(query, origin, spacing):
+    """Subtract the host reference before rounding away its low bits."""
+    high = origin.astype(np.float32)
+    low = origin - np.asarray(high, dtype=np.float64)
+    return ((query - like(high, query)) - like(low, query)) / like(spacing, query)
+
+
+def _host_start(profile, difference, h):
+    """Evaluate the binary64 quotient floor and odd-tap half-cell rule."""
+    remainder = np.fmod(difference, h)
+    quotient = np.rint((difference - remainder) / h)
+    floor = quotient - ((remainder != 0) & (difference < 0))
+    if profile.taps % 2:
+        upper = np.where(
+            difference >= 0,
+            2 * remainder >= h,
+            (remainder != 0) & (2 * remainder >= -h),
+        )
+        return floor + upper - (profile.taps - 1) // 2
+    return floor - (profile.taps // 2 - 1)
+
+
+def float32_stencil_start(profile, query, origin, spacing, size, reflected):
+    """Select taps at host-computed edges for represented float32 queries.
+
+    Args:
+        profile: Kernel profile giving the stencil and coverage margins.
+        query: Float32 query coordinates, one per axis (x first).
+        origin: Host coordinate of node zero, per axis.
+        spacing: Host node spacing, per axis.
+        size: Stored node count per axis (x first).
+        reflected: Whether the table is read by reflection.
+
+    Returns:
+        First tap per axis as a float array shaped like ``query``.
+    """
+    below, _ = profile.coverage_margins
+    starts = []
+    for axis, (o, h, n) in enumerate(zip(origin, spacing, size, strict=True)):
+        low = 1 - n if reflected else 0
+        # Include the immediate uncovered tap starts for stencil inspection.
+        first = low - profile.taps
+        stop = n + profile.taps
+        tap = np.arange(first, stop, dtype=np.float64)
+        shift = below - profile.halo
+        boundary = (tap + shift) * h
+
+        # First binary64 difference in the new cell. The rounded difference
+        # crosses at the midpoint with its predecessor. Form that midpoint
+        # after adding the origin so cancellation near zero keeps the gap.
+        boundary = np.where(
+            _host_start(profile, boundary, h) < tap,
+            np.nextafter(boundary, np.inf),
+            boundary,
+        )
+        gap = boundary - np.nextafter(boundary, -np.inf)
+        edges = _float32_ceiling((o + boundary) - gap / 2)
+        previous = np.nextafter(edges, np.float32(-np.inf))
+        earlier = (
+            _host_start(profile, np.asarray(previous, dtype=np.float64) - o, h) >= tap
+        )
+        later = _host_start(profile, np.asarray(edges, dtype=np.float64) - o, h) < tap
+        edges = np.where(
+            earlier,
+            previous,
+            np.where(later, np.nextafter(edges, np.float32(np.inf)), edges),
+        )
+        index = jnp.searchsorted(like(edges, query), query[..., axis], side="right")
+        tail = jnp.floor(_relative_phase(query[..., axis], np.asarray(o), h) - shift)
+        interior = (first + index - 1).astype(tail.dtype)
+        starts.append(jnp.where((index > 0) & (index < edges.size), interior, tail))
+    return jnp.stack(starts, axis=-1)
+
+
+def weights(argument):
+    """Evaluate raw Kaiser-sinc weights, with safe inactive derivative lanes.
+
+    Args:
+        argument: Distance from the query to each tap, in nodes. The weight is
+            zero where the magnitude is 16 or more.
+
+    Returns:
+        Weights, shaped like ``argument``.
+    """
+    active = jnp.abs(argument) < 16.0
+    inside = jnp.where(active, 1.0 - (argument / 16.0) ** 2, like(1, argument))
+    window = jnp.i0(12.0 * jnp.sqrt(inside)) / jnp.i0(like(12.0, argument))
+    return jnp.where(active, jnp.sinc(argument) * window, like(0, argument))
+
+
+def stencil(query, origin, spacing):
+    """Return signed int32 taps and working-precision weights for a prevalidated query.
+
+    Args:
+        query: Query coordinates, one per axis, in the unit of ``origin``.
+        origin: Coordinate of node zero, per axis.
+        spacing: Node spacing, per axis, in the unit of ``origin``.
+
+    Returns:
+        A tuple ``(taps, weights)``, each of shape (n_axes, 32): the node
+        indices and the one-dimensional weights.
+    """
+    result = read_stencil(KernelProfile(), query, origin, spacing)
+    return result.nodes, result.weights
 
 
 @jax.custom_jvp
@@ -248,23 +447,6 @@ def _i0_sqrt_jvp(primals, tangents):
     return _i0_sqrt(inside, beta), slope * ds
 
 
-def weights(argument):
-    """Evaluate raw Kaiser-sinc weights, with safe inactive derivative lanes."""
-    active = jnp.abs(argument) < 16.0
-    inside = jnp.where(active, 1.0 - (argument / 16.0) ** 2, 1.0)
-    window = jnp.i0(12.0 * jnp.sqrt(inside)) / jnp.i0(jnp.float64(12.0))
-    return jnp.where(active, jnp.sinc(argument) * window, 0.0)
-
-
-def stencil(query, origin, spacing):
-    """Return signed int64 taps and float64 weights for a prevalidated query."""
-    query = flush_subnormal(query)
-    floor = exact_quotient_floor_v1(query, origin, spacing).astype(jnp.int64)
-    taps = floor[:, None] + jnp.arange(-15, 17, dtype=jnp.int64)
-    phase = (query - origin) / spacing
-    return taps, weights(phase[:, None] - taps)
-
-
 def bump(argument, taps, beta):
     """Evaluate the Kaiser-Bessel bump of support ``taps``.
 
@@ -275,42 +457,112 @@ def bump(argument, taps, beta):
     coefficients, never to raw samples, and do not reproduce a stored sample
     exactly. Inactive lanes are sanitized before the square root so derivatives
     stay finite.
+
+    Args:
+        argument: Distance from the query to each tap, in nodes.
+        taps: Support of the bump, in nodes.
+        beta: Kaiser-Bessel shape parameter; broadcastable against ``argument``.
+
+    Returns:
+        Bump values, shaped like ``argument``, equal to 1 at the center.
     """
     half = taps / 2.0
     active = jnp.abs(argument) < half
-    inside = jnp.where(active, 1.0 - (argument / half) ** 2, 1.0)
-    # An integer shape parameter would carry a float0 tangent into the JVP.
-    numerator = _i0_sqrt(inside, jnp.asarray(beta, dtype=inside.dtype))
-    return jnp.where(active, numerator / jnp.i0(beta), 0.0)
-
-
-def bump_stencil(query, origin, spacing, profile, beta, scale):
-    """Return signed int64 taps and float64 bump weights for a prevalidated query.
-
-    ``beta`` and ``scale`` are the per-axis shape and normalization of the design
-    that built the coefficients; the weights are bump / scale.
-    """
-    query = flush_subnormal(query)
-    start = profile.stencil_start(query, origin, spacing).astype(jnp.int64)
-    taps = start[:, None] + jnp.arange(profile.taps, dtype=jnp.int64)
-    phase = (query - origin) / spacing
-    value = bump(phase[:, None] - taps, profile.taps, beta[:, None])
-    return taps, value / scale[:, None]
+    inside = jnp.where(active, 1.0 - (argument / half) ** 2, like(1, argument))
+    # Integer beta would otherwise carry a float0 tangent into the JVP.
+    numerator = _i0_sqrt(inside, jnp.asarray(beta, dtype=jnp.result_type(inside, beta)))
+    return jnp.where(active, numerator / jnp.i0(beta), like(0, argument))
 
 
 class Stencil(eqx.Module):
     """The taps of one read: per-axis nodes, weights and storage validity.
 
-    All three arrays are [2, taps], x axis first. ``nodes`` are signed int64
-    node indices, ``weights`` the float64 one-dimensional weights (a read
+    All three arrays are [2, taps], x axis first. ``nodes`` are signed int32
+    node indices, ``weights`` the working-precision one-dimensional weights (a read
     weights the node pair (i, j) by ``weights[0, i] * weights[1, j]``), and
     ``valid`` marks nodes a table can serve: inside the stored extent, or with
     reflection inside it after taking the absolute index.
+
+    Attributes:
+        nodes: Signed int32 node indices, shape (2, taps).
+        weights: Working-precision one-dimensional weights, shape (2, taps).
+        valid: Boolean mask of nodes a table can serve, shape (2, taps).
     """
 
     nodes: jax.Array
     weights: jax.Array
     valid: Boolean
+
+
+def lattice_phase_start(profile, query, origin, spacing, size, reflected):
+    """Compute local phase and first tap before narrowing a host coordinate.
+
+    Args:
+        profile: Kernel profile that selects the taps.
+        query: Query coordinates, one per axis (x first); host or traced.
+        origin: Host coordinate of node zero, per axis.
+        spacing: Host node spacing, per axis.
+        size: Stored node count per axis (x first), or None.
+        reflected: Whether the table is read by reflection.
+
+    Returns:
+        Tuple of the local phase and the first tap per axis.
+    """
+    if not (isinstance(query, jax.Array) or is_traced(query)):
+        points = np.asarray(query, dtype=np.float64)
+        clean = np.where(np.abs(points) < np.finfo(np.float64).tiny, 0.0, points)
+        difference = clean - origin
+        with np.errstate(over="ignore"):
+            return difference / spacing, _host_start(profile, difference, spacing)
+    clean = flush_subnormal(query)
+    if (
+        query.dtype == jnp.float32
+        and isinstance(origin, np.ndarray)
+        and size is not None
+    ):
+        first = float32_stencil_start(
+            profile, jax.lax.stop_gradient(clean), origin, spacing, size, reflected
+        )
+        return _relative_phase(clean, origin, spacing), first
+    origin, spacing = like(origin, query), like(spacing, query)
+    return (clean - origin) / spacing, profile.stencil_start(clean, origin, spacing)
+
+
+def stencil_at(profile, phase, first, size, reflected, beta, scale):
+    """Build weights and signed nodes from the selected local lattice cell.
+
+    Args:
+        profile: Kernel profile that selects the taps and weights.
+        phase: Local phase per axis, in node spacings from node zero.
+        first: First tap per axis.
+        size: Stored node count per axis (x first), or None to mark every
+            node valid.
+        reflected: Whether node validity uses the absolute index.
+        beta: Per-axis Kaiser-Bessel shape of a prefiltered profile.
+        scale: Per-axis normalization of a prefiltered profile.
+
+    Returns:
+        The ``Stencil`` of nodes, weights and validity.
+
+    Raises:
+        ValueError: If a prefiltered profile lacks ``beta`` or ``scale``.
+    """
+    nodes = first.astype(jnp.int32)[:, None] + jnp.arange(profile.taps, dtype=jnp.int32)
+    argument = phase[:, None] - nodes
+    if isinstance(profile, PrefilteredKernelProfile):
+        if beta is None or scale is None:
+            raise ValueError(
+                "A prefiltered stencil needs the beta and scale of its design"
+            )
+        weights_ = bump(argument, profile.taps, beta[:, None]) / scale[:, None]
+    else:
+        weights_ = weights(argument)
+    if size is None:
+        valid = jnp.ones(nodes.shape, dtype=bool)
+    else:
+        reach = jnp.abs(nodes) if reflected else nodes
+        valid = (reach >= 0) & (reach < jnp.asarray(size)[:, None])
+    return Stencil(nodes, weights_, valid)
 
 
 def read_stencil(
@@ -329,18 +581,37 @@ def read_stencil(
     contract their tables with it and plots draw it. ``size`` is the stored
     node count per axis (x first); None marks every node valid. A prefiltered
     profile also needs the ``beta`` and ``scale`` of its designed band.
+
+    Args:
+        profile: The kernel profile that selects the taps and weights.
+        query: Query coordinates, one per axis (x first), in the unit of
+            ``origin``.
+        origin: Coordinate of node zero, per axis.
+        spacing: Node spacing, per axis, in the unit of ``origin``.
+        size: Stored node count per axis (x first). None marks every node
+            valid.
+        reflected: Whether the table is read by reflection, so a node index is
+            validated by its absolute value.
+        beta: Per-axis Kaiser-Bessel shape parameter of a prefiltered profile;
+            required for one and ignored otherwise.
+        scale: Per-axis normalization of a prefiltered profile; required for
+            one and ignored otherwise.
+
+    Returns:
+        The ``Stencil`` of nodes, weights and validity for the read.
     """
-    if isinstance(profile, PrefilteredKernelProfile):
-        if beta is None or scale is None:
-            raise ValueError(
-                "A prefiltered stencil needs the beta and scale of its design"
-            )
-        nodes, weights_ = bump_stencil(query, origin, spacing, profile, beta, scale)
-    else:
-        nodes, weights_ = stencil(query, origin, spacing)
-    if size is None:
-        valid = jnp.ones(nodes.shape, dtype=bool)
-    else:
-        reach = jnp.abs(nodes) if reflected else nodes
-        valid = (reach >= 0) & (reach < jnp.asarray(size)[:, None])
-    return Stencil(nodes, weights_, valid)
+    phase, first = lattice_phase_start(profile, query, origin, spacing, size, reflected)
+    dtype = (
+        query.dtype
+        if isinstance(query, jax.Array) or is_traced(query)
+        else float_dtype()
+    )
+    return stencil_at(
+        profile,
+        jnp.asarray(phase, dtype),
+        jnp.asarray(first, dtype),
+        size,
+        reflected,
+        beta,
+        scale,
+    )

@@ -9,6 +9,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from conftest import delivery, make_prefiltered, tone_truth
+from hwoutils.numerics import eps, roundoff
 from optixstuff.grids import Frame
 from reference_reader import (
     _bump,
@@ -19,14 +20,17 @@ from reference_reader import (
 import sinchole as sc
 from sinchole import prefilter
 from sinchole.domain import coverage
-from sinchole.geometry import origin_xy
-from sinchole.kernel import bump_stencil
+from sinchole.evidence import BoundKind, Reason, Status
+from sinchole.geometry import origin_xy, source_grid
+from sinchole.grid import CheckSet
+from sinchole.kernel import PrefilteredKernelProfile, read_stencil
 from sinchole.prefilter import (
     build_coefficients,
     bump_transform,
     design_axis,
     design_grid,
 )
+from sinchole.reader import Interpolator, PrefilteredReader, read_batch, require_read
 
 compiled_read = eqx.filter_jit(lambda reader, q, p: reader.read(q, p))
 BUDGET = sc.MemoryBudget(100_000_000, 10_000_000, 60_000_000, 400_000_000)
@@ -50,7 +54,7 @@ def oracle(data, reader, query):
 
 def admitted_samples(data):
     """The canonical samples a prefiltered reader of ``data`` was built from."""
-    admission = sc.admit_grid(**data, profile=sc.PrefilteredKernelProfile())
+    admission = sc.admit_grid(**data, profile=PrefilteredKernelProfile())
     return admission.require().intensity
 
 
@@ -64,6 +68,7 @@ def quadrant(tone_quadrant):
     return tone_quadrant
 
 
+@pytest.mark.float64_only(reason="Float64 prefilter reference and quadrature values")
 @pytest.mark.medium(reason="one filter design per tap count, up to 7 s")
 @pytest.mark.parametrize(
     "taps,half_width,tone,beta,filter_l1",
@@ -87,9 +92,7 @@ def test_design_figures_at_reference_band(taps, half_width, tone, beta, filter_l
     np.testing.assert_allclose(design.interior_tone_error, tone, rtol=2e-2)
     np.testing.assert_allclose(design.tone_error, tone, rtol=2e-2)
     np.testing.assert_allclose(design.beta, beta, rtol=1e-3)
-    np.testing.assert_allclose(
-        jnp.sum(jnp.abs(design.direct[22])), filter_l1, rtol=1e-2
-    )
+    np.testing.assert_allclose(np.sum(np.abs(design.direct[22])), filter_l1, rtol=1e-2)
     # The closed-form transform agrees with quadrature of the cut bump.
     grid = np.linspace(-taps / 2, taps / 2, 40001)
     shape = _bump(grid, taps, design.beta)
@@ -99,12 +102,13 @@ def test_design_figures_at_reference_band(taps, half_width, tone, beta, filter_l
         grid[1] - grid[0]
     )
     np.testing.assert_allclose(
-        bump_transform(jnp.asarray(frequency), taps, design.beta),
+        bump_transform(frequency, taps, design.beta),
         quadrature,
         rtol=1e-8,
     )
 
 
+@pytest.mark.float64_only(reason="Float64 prefilter reference and quadrature values")
 @pytest.mark.medium(reason="dense tone scan of an assembled design, 5 s")
 @pytest.mark.parametrize(
     "taps,half_width,band,size,reflected",
@@ -174,19 +178,19 @@ def test_covered_interval_endpoints(taps, reflected):
     lower limit to minus the upper one, included.
     """
     size, spacing = 40, 0.25
-    lattice = sc.source_grid(
+    lattice = source_grid(
         jnp.zeros(2),
         jnp.full(2, spacing),
         (size, size),
         Frame(500.0, 6.0, "circumscribed"),
     )
-    profile = sc.PrefilteredKernelProfile(taps=taps)
+    profile = PrefilteredKernelProfile(taps=taps)
     below = (taps - 1) / 2 + 5.5 if taps % 2 else taps / 2 + 5.0
     above = size - below - 1.0
     low = -above * spacing if reflected else below * spacing
     high = above * spacing
-    inside = [low, math.nextafter(high, -math.inf), 0.5 * (low + high)]
-    outside = [math.nextafter(low, -math.inf), high, math.inf, math.nan]
+    inside = [low, np.nextafter(high, -np.inf, dtype=np.float32), 0.5 * (low + high)]
+    outside = [np.nextafter(low, -np.inf, dtype=np.float32), high, math.inf, math.nan]
     middle = 0.5 * (low + high)
     for value, expected in [(v, True) for v in inside] + [(v, False) for v in outside]:
         for query in ([value, middle], [middle, value]):
@@ -194,6 +198,7 @@ def test_covered_interval_endpoints(taps, reflected):
             assert bool(covered) is expected, (value, query)
 
 
+@pytest.mark.float64_only(reason="Float64 stencil switch-point neighbors")
 @pytest.mark.parametrize("taps", [7, 8])
 def test_stencil_modes_agree_at_switch_points(full, taps):
     """Fails if eager, jit and vmap pick different taps where a stencil switches.
@@ -203,7 +208,7 @@ def test_stencil_modes_agree_at_switch_points(full, taps):
     the bump is cut at 1 / I0(beta): the tap-weight sum just below a switch
     exceeds the sum at it by exactly the edge weight.
     """
-    profile = sc.PrefilteredKernelProfile(taps=taps)
+    profile = PrefilteredKernelProfile(taps=taps)
     origin, spacing = jnp.array([0.0, -1.5]), jnp.array([0.25, 0.375])
     beta, scale = jnp.array([15.1, 17.2]), jnp.array([2.2, 2.4])
     values = []
@@ -214,7 +219,8 @@ def test_stencil_modes_agree_at_switch_points(full, taps):
     queries = jnp.asarray([[v, v * 1.5 - 1.5] for v in values])
 
     def one(query):
-        return bump_stencil(query, origin, spacing, profile, beta, scale)
+        result = read_stencil(profile, query, origin, spacing, beta=beta, scale=scale)
+        return result.nodes, result.weights
 
     eager = [one(q) for q in queries]
     mapped = eqx.filter_jit(jax.vmap(one))(queries)
@@ -247,6 +253,7 @@ QUERIES = [
 ]
 
 
+@pytest.mark.float64_only(reason="Float64 prefilter reference and quadrature values")
 @pytest.mark.medium(reason="host quadrature oracle per query, 6 s")
 @pytest.mark.parametrize("fixture", ["full", "quadrant"])
 def test_reads_match_independent_oracle(fixture, request):
@@ -277,7 +284,8 @@ def test_reads_track_band_limited_truth(full, quadrant):
     most the two-axis tone error times the l1 norm of the spectrum, were the
     recorded figure a true supremum. It is a sampled maximum, so this is a
     consistency check with a factor 1.5, not a bound validation. The quadrant
-    delivery of the same symmetric scene must give the full delivery's reads.
+    delivery of the same symmetric scene must give the full delivery's reads
+    within 128 epsilon units for phase, kernel weights and two tap contractions.
     """
     design = figures(full["reader"].design)
     allowance = 1.5 * design["tone_error_two_axis"] * full["norm"]
@@ -290,12 +298,15 @@ def test_reads_track_band_limited_truth(full, quadrant):
         worst = max(worst, error)
         assert error <= allowance
         np.testing.assert_allclose(
-            folded.intensity, whole.intensity, rtol=0, atol=1e-11 * full["norm"]
+            folded.intensity,
+            whole.intensity,
+            rtol=0,
+            atol=float(roundoff(full["norm"], n_ops=128, dtype=q.dtype)),
         )
-        assert whole.status == sc.Status.SAMPLING_ADMITTED
-        assert whole.reason_bits == sc.Reason.BOUND_UNKNOWN
+        assert whole.status == Status.SAMPLING_ADMITTED
+        assert whole.reason_bits == Reason.BOUND_UNKNOWN
         assert not whole.bound_available and math.isinf(float(whole.abs_error_bound))
-        assert int(whole.bound_kind) == sc.BoundKind.UNKNOWN
+        assert int(whole.bound_kind) == BoundKind.UNKNOWN
         assert not np.any(np.asarray(whole.ledger.evidence))
         assert bool(folded.ledger.applicable[-1])
     # The kernel is approximate: errors sit near the design figure, not at zero.
@@ -313,7 +324,7 @@ def test_receipt_records_the_kernel_design(full):
     np.testing.assert_allclose(record["tone_error_two_axis"], ex + ey + ex * ey)
     assert 1e-6 < ey < ex < 1.2e-5
     assert 1.9 < record["sample_gain_x"] < 2.4
-    profile = sc.PrefilteredKernelProfile()
+    profile = PrefilteredKernelProfile()
     assert full["receipt"].profile_id == profile.identity
     assert full["reader"].grid.profile_id == profile.identity
     assert profile.identity == (
@@ -329,21 +340,19 @@ def test_profiles_do_not_mix(full):
     data, grid = full["data"], full["reader"].grid
     arguments = (sc.ReadPolicy(), sc.Tiling(), data["memory"])
     with pytest.raises(ValueError, match="different kernel profile"):
-        sc.Interpolator(grid, data["domain"], sc.KernelProfile(), *arguments)
+        Interpolator(grid, data["domain"], sc.KernelProfile(), *arguments)
     with pytest.raises(ValueError, match="different kernel profile"):
-        sc.PrefilteredReader(
-            grid, data["domain"], sc.PrefilteredKernelProfile(taps=8), *arguments
+        PrefilteredReader(
+            grid, data["domain"], PrefilteredKernelProfile(taps=8), *arguments
         )
     raw = sc.admit_grid(**data).require()
     with pytest.raises(ValueError, match="different kernel profile"):
-        sc.PrefilteredReader(
-            raw, data["domain"], sc.PrefilteredKernelProfile(), *arguments
-        )
+        PrefilteredReader(raw, data["domain"], PrefilteredKernelProfile(), *arguments)
     with pytest.raises(TypeError):
-        sc.Interpolator(raw, data["domain"], sc.PrefilteredKernelProfile(), *arguments)
+        Interpolator(raw, data["domain"], PrefilteredKernelProfile(), *arguments)
     for taps in (4, 11, 7.0):
         with pytest.raises(ValueError, match="5 to 10 taps"):
-            sc.PrefilteredKernelProfile(taps=taps)
+            PrefilteredKernelProfile(taps=taps)
 
 
 @pytest.mark.medium(reason="admits and builds a table per case, 4 s")
@@ -353,7 +362,10 @@ def test_table_edge_reads_and_halo_refusal(quadrant_table):
 
     The domain is wider than coverage, so coverage alone decides. The last
     covered phase on each side uses one-sided edge filters and must still match
-    the oracle; just beyond refuses with INCOMPLETE_STENCIL and a NaN image.
+    the oracle; four binary32 epsilon units at the edge scale distinguish neighbors
+    through coordinate subtraction and division. The binary64 oracle fit
+    allowance is 2e-8 of the spectral L1 norm, plus 128 epsilon units for
+    phase, kernel evaluation and the two dot products in the read.
     """
     truth, norm = tone_truth((5, 4))
     data = delivery(
@@ -366,20 +378,27 @@ def test_table_edge_reads_and_halo_refusal(quadrant_table):
     # Dyadic spacing makes both limits exact: the lower is covered, the upper not.
     high = origin + 0.25 * (size - 9.5)
     low = -high if quadrant_table else origin + 0.25 * 8.5
-    # A nonzero origin rounds one-ulp neighbours back onto the limit, so step 1e-9.
-    inside = [high - 1e-9, low]
-    outside = [high, low - 1e-9]
+    # A nonzero origin can round one-ulp neighbours back onto the limit.
+    dtype = reader._safe_query.dtype
+    # Use the shared represented coordinate grid at a traced decision.
+    step = float(
+        roundoff(max(abs(low), abs(high), abs(origin)), n_ops=4, dtype=np.float32)
+    )
+    inside = [high - step, low]
+    outside = [high, low - step]
     for value in inside:
         query = [value, 0.11]
         result = reader.read(jnp.array(query), jnp.int32(0))
         assert bool(result.accepted)
+        reference = oracle(data, reader, np.asarray(query, dtype=dtype))
+        arithmetic = float(roundoff(norm, n_ops=128, dtype=dtype))
         np.testing.assert_allclose(
-            result.intensity, oracle(data, reader, query), rtol=0, atol=2e-8 * norm
+            result.intensity, reference, rtol=0, atol=2e-8 * norm + arithmetic
         )
     for value in outside:
         result = reader.read(jnp.array([0.11, value]), jnp.int32(0))
         assert not bool(result.accepted) and not bool(result.sampling_ok)
-        assert int(result.reason_bits) & sc.Reason.INCOMPLETE_STENCIL
+        assert int(result.reason_bits) & Reason.INCOMPLETE_STENCIL
         assert bool(jnp.all(jnp.isnan(result.intensity)))
 
 
@@ -398,25 +417,25 @@ def test_minimum_table_size(half, quadrant_table, admitted):
         quadrant_table, half=half, shape=(4, 4), spacing=0.3, truth=truth, limit=0.2
     )
     data["memory"] = BUDGET
-    admission = sc.admit_grid(**data, profile=sc.PrefilteredKernelProfile())
+    admission = sc.admit_grid(**data, profile=PrefilteredKernelProfile())
     assert admission.admitted is admitted
     if not admitted:
-        assert admission.reason_bits == sc.Reason.INCOMPLETE_STENCIL
+        assert admission.reason_bits == Reason.INCOMPLETE_STENCIL
 
 
-def test_margin_memory_policy_and_precision(full):
-    """Fails if the 0.64 margin, byte budgets, bounded policy or x64 guard slip."""
+def test_margin_memory_and_policy(full):
+    """Fails if the 0.64 margin, byte budgets or bounded policy slip."""
     truth, _ = tone_truth((4, 4))
     coarse = delivery(half=20, shape=(4, 4), spacing=0.33, truth=truth)
     coarse["memory"] = BUDGET
-    refused = sc.admit_grid(**coarse, profile=sc.PrefilteredKernelProfile())
-    assert refused.reason_bits == sc.Reason.KERNEL_MARGIN_FAIL
+    refused = sc.admit_grid(**coarse, profile=PrefilteredKernelProfile())
+    assert refused.reason_bits == Reason.KERNEL_MARGIN_FAIL
     assert sc.admit_grid(**coarse).admitted
     data = full["data"]
     small = {**data, "memory": sc.MemoryBudget(100_000_000, 10_000_000, 10**6, 10**9)}
     assert (
-        sc.admit_grid(**small, profile=sc.PrefilteredKernelProfile()).reason_bits
-        == sc.Reason.MEMORY_LIMIT
+        sc.admit_grid(**small, profile=PrefilteredKernelProfile()).reason_bits
+        == Reason.MEMORY_LIMIT
     )
     estimate = full["reader"].memory_estimate(1)
     # The coefficients replace the samples: one resident table.
@@ -427,37 +446,106 @@ def test_margin_memory_policy_and_precision(full):
     )
     result = bounded.read(jnp.array([0.1, 0.2]), jnp.int32(0))
     assert not bool(result.accepted) and bool(result.sampling_ok)
-    assert int(result.status) == sc.Status.REFUSED
-    # The design is cached by its arguments; the precision check is not.
-    cached = (7, 12, 0.29, 31, False, (12, 14))
-    design_axis(*cached)
-    with jax.enable_x64(False):
-        with pytest.raises(sc.PrecisionUnavailable):
-            design_axis(*cached)
-        with pytest.raises(sc.PrecisionUnavailable):
-            build_coefficients(full["reader"].grid.intensity, ())
+    assert int(result.status) == Status.REFUSED
+
+
+@pytest.mark.parametrize("delivered", [np.float64, np.float32])
+def test_design_is_host_float64_and_coefficients_are_the_wide_build_of_the_stored_samples(  # noqa: E501
+    delivered, precision
+):
+    """Coefficients are the float64 build of the stored samples, rounded once.
+
+    The grid stores the delivery as a bulk leaf: at the working precision, or
+    at the delivered precision when that is narrower, so the coefficient dtype
+    is the narrower of the delivered dtype and the lane (a float32 delivery
+    stays float32 in both lanes). The coefficient build runs in float64 from
+    those stored samples. A float64 delivery in a float32 process is therefore
+    rounded twice in the chain, once on storage and once on the coefficients.
+    Basis: unit roundoff u = eps / 2 for each of the two roundings, the
+    storage one amplified by the filter gain, plus 64 float64 epsilons of the
+    two float64 builds; one more rounding of the output exceeds it.
+    """
+    data = delivery(shape=(2, 2))
+    source = (
+        np.random.default_rng(946)
+        .uniform(0.01, 0.99, data["intensity_nodes"].shape)
+        .astype(delivered)
+    )
+    reader, _ = make_prefiltered({**data, "intensity_nodes": source})
+    designs = design_grid(
+        reader.profile, reader.grid.products, reader.grid.source, False, reader.domain
+    )
+    assert all(design.direct.dtype == np.float64 for design in designs)
+    storage = min(np.dtype(delivered), np.dtype(precision), key=lambda d: d.itemsize)
+    assert reader.coefficients.dtype == storage
+    shape = reader.coefficients.shape
+    stored = source.astype(storage)
+    wide = build_coefficients(stored.astype(np.float64).reshape(shape), designs)
+    np.testing.assert_array_equal(reader.coefficients, wide.astype(storage))
+    if precision == np.float32 and delivered == np.float64:
+        true = build_coefficients(source.reshape(shape), designs)
+        gain = math.prod(
+            float(np.abs(design.direct).sum(axis=1).max()) for design in designs
+        )
+        unit = eps(np.float32) / 2
+        scale = gain * np.abs(source).max()
+        bound = unit * (1 + unit) * scale + unit * np.abs(true)
+        bound = bound + 64 * eps(np.float64) * scale
+        error = np.abs(np.asarray(reader.coefficients, np.float64) - true)
+        assert np.all(error <= bound)
+
+
+@pytest.mark.parametrize("sample_dtype", [np.float32, np.float64])
+def test_coefficient_overflow_refuses_reader(sample_dtype, precision):
+    """The positive half of a signed filter can exceed the storage range."""
+    data = delivery(shape=(2, 2))
+    designs = design_grid(
+        PrefilteredKernelProfile(),
+        data["products"],
+        data["declared_lattice"],
+        False,
+        data["domain"],
+    )
+    weights = np.outer(designs[1].direct[20], designs[0].direct[20])
+    samples = np.where(weights > 0, np.finfo(np.float32).max / 2, 0).astype(
+        sample_dtype
+    )
+    data["intensity_nodes"] = np.broadcast_to(
+        samples.reshape(1, -1, 1, 1), data["intensity_nodes"].shape
+    )
+    if precision == np.float32 or sample_dtype == np.float32:
+        with pytest.raises(ValueError, match=r"coefficients.*float32"):
+            make_prefiltered(data)
+    else:
+        reader, _ = make_prefiltered(data)
+        result = reader.read(np.zeros(2), jnp.int32(0))
+        assert result.accepted and np.isfinite(result.intensity).all()
 
 
 def test_batch_checks_and_node_reads(full):
     """Fails if batching, admission checks or node reads bypass the new reader.
 
     A prefiltered read does not interpolate: at a lattice node it differs from
-    the stored sample, by no more than the design figure's scale.
+    the stored sample, by no more than the design figure's scale. Batch and
+    single contractions allow 64 epsilon units for their kernel and dot products.
     """
     reader, data, truth = full["reader"], full["data"], full["truth"]
     design = figures(reader.design)
     allowance = 1.5 * design["tone_error_two_axis"] * full["norm"]
     queries = jnp.array([[0.137, -0.219], [0.3, 0.56], [9.0, 0.0]])
-    batch = sc.read_batch(reader, queries, jnp.zeros(3, dtype=jnp.int32))
+    batch = read_batch(reader, queries, jnp.zeros(3, dtype=jnp.int32))
     assert batch.accepted.tolist() == [True, True, False]
     for index in range(2):
         single = reader.read(queries[index], jnp.int32(0))
         np.testing.assert_allclose(
-            batch.intensity[index], single.intensity, rtol=1e-13, atol=0
+            batch.intensity[index],
+            single.intensity,
+            rtol=64 * eps(single.intensity.dtype),
+            atol=0,
         )
     with pytest.raises(sc.ReadRefused):
-        sc.require_read(batch)
-    empty = sc.read_batch(reader, jnp.zeros((0, 2)), jnp.zeros(0, dtype=jnp.int32))
+        require_read(batch)
+    empty = read_batch(reader, jnp.zeros((0, 2)), jnp.zeros(0, dtype=jnp.int32))
     assert empty.intensity.shape == (0, *data["products"].pixels.shape)
     node = jnp.array([0.3, 0.56])
     stored = truth(node)
@@ -465,7 +553,7 @@ def test_batch_checks_and_node_reads(full):
     assert 0.0 < deviation <= allowance
     positions = jnp.array([[0.41, -0.77], [-1.2, 0.3]])
     images = jax.vmap(truth)(positions)
-    checks = sc.CheckSet(
+    checks = CheckSet(
         positions,
         images,
         jnp.zeros(2, dtype=jnp.int32),
@@ -474,10 +562,10 @@ def test_batch_checks_and_node_reads(full):
         "closed_form",
         "synthetic",
     )
-    profile = sc.PrefilteredKernelProfile()
+    profile = PrefilteredKernelProfile()
     admission = sc.admit_grid(**data, profile=profile, checks=checks)
     assert 0.0 < admission.receipt.empirical_max_abs <= allowance
-    checked = sc.PrefilteredReader(
+    checked = PrefilteredReader(
         admission.require(),
         data["domain"],
         profile,
@@ -486,14 +574,13 @@ def test_batch_checks_and_node_reads(full):
         data["memory"],
     )
     result = checked.read(positions[0], jnp.int32(0))
-    assert int(result.reason_bits) == (
-        sc.Reason.BOUND_UNKNOWN | sc.Reason.EMPIRICAL_ONLY
-    )
+    assert int(result.reason_bits) == (Reason.BOUND_UNKNOWN | Reason.EMPIRICAL_ONLY)
     np.testing.assert_allclose(
         result.empirical_max_abs, admission.receipt.empirical_max_abs
     )
 
 
+@pytest.mark.float64_only(reason="Float64 reference accumulation from float32 storage")
 def test_float32_storage_stays_near_float64(full):
     """Fails if float32 coefficients are filtered in float32 or lose their scale.
 
@@ -501,8 +588,8 @@ def test_float32_storage_stays_near_float64(full):
     stored coefficients equal, bit for bit, the float64 build of the same
     float32 samples rounded to float32. A float32 filter pass moves them by
     about 4e-6 of the signal. The read of a float32 delivery then differs from
-    the float64 one by rounding of samples and coefficients only: a few 1e-7 of
-    the signal, measured 2e-7.
+    the float64 one by half a binary32 epsilon each for the samples and
+    coefficients, weighted by the two sample gains and coefficient scale.
     """
     data = full["data"]
     single = {
@@ -515,7 +602,9 @@ def test_float32_storage_stays_near_float64(full):
     designs = design_grid(
         reader.profile, reader.grid.products, reader.grid.source, False, data["domain"]
     )
-    wide = build_coefficients(admitted_samples(single).astype(jnp.float64), designs)
+    wide = build_coefficients(
+        np.asarray(admitted_samples(single), dtype=np.float64), designs
+    )
     np.testing.assert_array_equal(reader.coefficients, wide.astype(jnp.float32))
     worst = 0.0
     for query in QUERIES[:4]:
@@ -524,7 +613,14 @@ def test_float32_storage_stays_near_float64(full):
         rounded = reader.read(q, jnp.int32(0)).intensity
         assert rounded.dtype == jnp.float64
         worst = max(worst, float(jnp.max(jnp.abs(rounded - exact))))
-    assert worst <= 1e-6 * full["norm"]
+    # Round samples and coefficients once each; the design reports the
+    # composite sample gain. Its signed filter products need absolute scales.
+    gain_x, gain_y = (design.sample_gain for design in designs)
+    coefficient_scale = float(np.max(np.abs(wide)))
+    allowance = (
+        (gain_x * gain_y * full["norm"] + coefficient_scale) * eps(np.float32) / 2
+    )
+    assert worst <= allowance
 
 
 @pytest.mark.parametrize("fixture", ["full", "quadrant"])
@@ -533,9 +629,12 @@ def test_chunked_build_matches_single_chunk(fixture, request, monkeypatch):
 
     With reflection each chunk is filtered together with the mirrored rows of
     the opposite detector edge. A chunk limit of one byte forces one row per
-    chunk on the 6-row detector; the result must equal the single-chunk build
-    to a few units in the last place (the compiler may vectorize the two chunk
-    shapes differently), where a flipped or misordered row differs at order one.
+    chunk on the 6-row detector. BLAS can accumulate the two shapes in
+    different orders. In each build, a term goes through one multiply and
+    at most length - 1 additions per axis, plus the reflected sum if present.
+    Bound the absolute sum before cancellation by the sample peak times the
+    largest absolute row sum of each filter. Both builds use host float64
+    before the final rounding to coefficient storage.
     """
     case = request.getfixturevalue(fixture)
     reader, grid = case["reader"], case["reader"].grid
@@ -552,10 +651,21 @@ def test_chunked_build_matches_single_chunk(fixture, request, monkeypatch):
     monkeypatch.setattr(prefilter, "BUILD_CHUNK_BYTES", 1)
     assert prefilter.build_chunk_rows(nodes, (6, 5)) == 1
     chunked = build_coefficients(samples, designs)
-    scale = float(jnp.max(jnp.abs(reader.coefficients)))
-    np.testing.assert_allclose(
-        chunked, reader.coefficients, rtol=0, atol=16 * np.finfo(float).eps * scale
-    )
+    scale = np.max(np.abs(np.asarray(samples))).item()
+    path_ops = 0
+    for design in designs:
+        weights = np.abs(design.direct)
+        path_ops += 2 * design.filter_half_width + 1
+        if design.mirrored is not None:
+            weights += np.abs(design.mirrored)
+            path_ops += 1
+        scale *= weights.sum(axis=1).max()
+    work_dtype = designs[0].direct.dtype
+    atol = 2 * path_ops * eps(work_dtype) * scale  # tol: floating-point, both builds
+    # Two final half-ulp roundings when the host result is narrowed.
+    narrowed = chunked.dtype != work_dtype
+    rtol = eps(chunked.dtype) if narrowed else 0  # tol: floating-point, storage casts
+    np.testing.assert_allclose(chunked, reader.coefficients, rtol=rtol, atol=atol)
 
 
 def test_coefficient_grid_is_not_read_as_samples(full):
@@ -566,14 +676,14 @@ def test_coefficient_grid_is_not_read_as_samples(full):
     """
     grid, data = full["reader"].grid, full["data"]
     assert grid.stored == "prefiltered_coefficients"
-    profile = sc.PrefilteredKernelProfile()
+    profile = PrefilteredKernelProfile()
     with pytest.raises(ValueError, match="samples"):
-        sc.PrefilteredReader(
+        PrefilteredReader(
             grid, data["domain"], profile, sc.ReadPolicy(), sc.Tiling(), data["memory"]
         )
     raw = dataclasses.replace(grid, profile_id="")
     with pytest.raises(ValueError, match="samples"):
-        sc.Interpolator(
+        Interpolator(
             raw,
             data["domain"],
             sc.KernelProfile(),

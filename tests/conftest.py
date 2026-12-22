@@ -3,6 +3,7 @@
 import gc
 import importlib.util
 import os
+from dataclasses import replace
 
 import jax
 import jax.numpy as jnp
@@ -11,7 +12,10 @@ from hypothesis import settings
 from optixstuff.grids import Frame, PixelGrid
 
 import sinchole as sc
-from sinchole.geometry import origin_xy, spacing_xy
+from sinchole.geometry import origin_xy, source_grid, spacing_xy
+from sinchole.grid import MirrorCheckSet, Normalization, Reflection
+from sinchole.kernel import PrefilteredKernelProfile
+from sinchole.reader import Interpolator, PrefilteredReader
 
 # Released hwoutils versions may not include the optional budget plugin yet.
 pytest_plugins = []
@@ -27,18 +31,41 @@ settings.register_profile("nightly", max_examples=200, deadline=None)
 settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "quick"))
 
 
-jax.config.update("jax_enable_x64", True)
+class _Path:
+    """Records the attribute names a selector reads."""
+
+    def __init__(self, names=()):
+        self.names = names
+
+    def __getattr__(self, name):
+        return _Path((*self.names, name))
 
 
-@pytest.fixture(scope="module", autouse=True)
-def clear_compile_cache():
-    yield
-    jax.clear_caches()
-    gc.collect()
+def replace_at(tree, where, value):
+    """Replace the field ``where`` selects through the constructors.
+
+    Static fields, such as host tables, are not pytree nodes, so
+    ``eqx.tree_at`` cannot reach them; each level is rebuilt with
+    ``dataclasses.replace`` and its converters and checks run again.
+
+    Limits: ``where`` may only read attributes (no indexing or calls); every
+    level must be a dataclass Module whose ``__init__`` takes each field by
+    its name (the generated one, or a custom one with matching parameters);
+    and no field on the path may be called ``names``, which the selector
+    proxy uses itself.
+    """
+    names = where(_Path()).names
+
+    def rebuilt(node, names):
+        head, *rest = names
+        inner = value if not rest else rebuilt(getattr(node, head), rest)
+        return replace(node, **{head: inner})
+
+    return rebuilt(tree, names)
 
 
 def analytic(source, asymmetric=False, shape=(8, 6)):
-    rows, columns = jnp.indices(shape, dtype=jnp.float64)
+    rows, columns = jnp.indices(shape, dtype=float)
     xpix = (columns - (shape[1] - 1) / 2) * 0.25
     ypix = (rows - (shape[0] - 1) / 2) * 0.25
     x = jnp.cos(2 * jnp.pi * 0.16 * (source[0] - xpix))
@@ -66,10 +93,10 @@ def delivery(
 
     # ``half`` and ``spacing`` are scalars or (x, y) pairs.
     half = jnp.broadcast_to(jnp.asarray(half), (2,))
-    spacing = jnp.broadcast_to(jnp.asarray(spacing, dtype=jnp.float64), (2,))
+    spacing = jnp.broadcast_to(jnp.asarray(spacing, dtype=float), (2,))
     count = tuple(int(n) + 1 if quadrant else 2 * int(n) + 1 for n in half)
     origin = jnp.zeros(2) if quadrant else -half * spacing
-    lattice = sc.source_grid(
+    lattice = source_grid(
         origin, spacing, (count[1], count[0]), Frame(500.0, 6.0, "circumscribed")
     )
     iy, ix = jnp.indices(lattice.shape, dtype=jnp.int32)
@@ -86,7 +113,7 @@ def delivery(
     )
     products = sc.Products(
         pixels,
-        sc.Normalization(
+        Normalization(
             "incident_photon", jnp.array([1.0]), jnp.array([jnp.nan]), (), "units"
         ),
         "monochromatic",
@@ -104,7 +131,7 @@ def delivery(
         "mono",
         "synthetic",
     )
-    reflection = sc.Reflection(
+    reflection = Reflection(
         "two_axis_pixel_flip_v1" if quadrant else "none",
         jnp.full(2, quadrant),
         "declaration",
@@ -120,7 +147,7 @@ def delivery(
     if quadrant:
         signed = jnp.array([[-1, 1], [1, -1], [-1, -1]], dtype=jnp.int32)
         positions = signed * spacing
-        mirrors = sc.MirrorCheckSet(
+        mirrors = MirrorCheckSet(
             positions,
             signed,
             jax.vmap(truth)(positions),
@@ -155,7 +182,7 @@ def tone_truth(shape=(6, 5), symmetric=True, terms=6, seed=0):
     amplitude = jax.random.uniform(keys[1], (terms,), minval=0.2, maxval=1.0)
     phase = jax.random.uniform(keys[2], (terms, 2), maxval=2 * jnp.pi)
     phase = phase * (0.0 if symmetric else 1.0)
-    rows, columns = jnp.indices(shape, dtype=jnp.float64)
+    rows, columns = jnp.indices(shape, dtype=float)
     xpix = (columns - (shape[1] - 1) / 2) * 0.37
     ypix = (rows - (shape[0] - 1) / 2) * 0.41
     floor = float(jnp.sum(amplitude)) + 0.5
@@ -189,9 +216,9 @@ def tone_delivery(
 
 
 def make_prefiltered(data, taps=7, tiling=None):
-    profile = sc.PrefilteredKernelProfile(taps=taps)
+    profile = PrefilteredKernelProfile(taps=taps)
     admission = sc.admit_grid(**data, profile=profile)
-    reader = sc.PrefilteredReader(
+    reader = PrefilteredReader(
         admission.require(),
         data["domain"],
         profile,
@@ -205,7 +232,7 @@ def make_prefiltered(data, taps=7, tiling=None):
 def make_reader(data):
     admission = sc.admit_grid(**data)
     grid = admission.require()
-    return sc.Interpolator(
+    return Interpolator(
         grid,
         data["domain"],
         sc.KernelProfile(),
@@ -213,6 +240,14 @@ def make_reader(data):
         sc.Tiling(pixel_tile=13, query_chunk=2),
         data["memory"],
     )
+
+
+@pytest.fixture(scope="module", autouse=True)
+def clear_jax_caches():
+    """Release compiled programs after each sinc test module."""
+    yield
+    jax.clear_caches()
+    gc.collect()
 
 
 @pytest.fixture(scope="module")

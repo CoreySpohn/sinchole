@@ -1,5 +1,6 @@
 """Immutable intensity products and host admission of complete source lattices."""
 
+import dataclasses
 import hashlib
 import math
 from dataclasses import replace
@@ -7,9 +8,19 @@ from dataclasses import replace
 import equinox as eqx
 import jax
 import jax.numpy as jnp
+import numpy as np
+from hwoutils.leaves import HostTable, as_bulk_leaf, as_float_leaf
+from hwoutils.precision import float_dtype, host_build
 from optixstuff.grids import Measure, PixelGrid
 
-from sinchole._types import F64, I32, Boolean, check_array, check_static
+from sinchole._types import (
+    FLOAT_DTYPES,
+    I32,
+    Boolean,
+    RealArray,
+    check_array,
+    check_static,
+)
 from sinchole.admission import (
     MIRROR_TOLERANCE,
     index_reasons,
@@ -26,12 +37,45 @@ from sinchole.kernel import KernelProfile, PrefilteredKernelProfile
 from sinchole.prefilter import design_grid, design_record, sampling_ratios
 
 
+def _host_float(value):
+    """Hold a host declaration in binary64 independently of JAX availability.
+
+    A ``HostTable`` passes unchanged, so ``__check_init__`` refuses one built
+    at another precision.
+    """
+    return value if isinstance(value, HostTable) else HostTable(value, np.float64)
+
+
+def _host_image(value):
+    """Hold delivered check images on the host at their delivered precision.
+
+    Float32 and float64 values become a ``HostTable``; any other array is
+    left for ``__check_init__`` to refuse with its dtype.
+    """
+    if isinstance(value, HostTable):
+        return value
+    array = np.asarray(value)
+    return HostTable(array) if array.dtype in (np.float32, np.float64) else array
+
+
 class Normalization(eqx.Module):
-    """Source-independent product conversions; reads retain delivered units."""
+    """Source-independent product conversions; reads retain delivered units.
+
+    Attributes:
+        reference: Name of the normalization reference.
+        photon_conversion: Conversion from delivered units to photons, one value
+            per product, shape (n_products,).
+        reference_uncertainty_fraction: Fractional uncertainty of the reference,
+            shape (n_products,).
+        included_factors: Names of the factors included in the conversion.
+        provenance_id: Identifier of the provenance record.
+    """
 
     reference: str = eqx.field(static=True)
-    photon_conversion: F64 = eqx.field(converter=jnp.asarray)
-    reference_uncertainty_fraction: F64 = eqx.field(converter=jnp.asarray)
+    photon_conversion: HostTable = eqx.field(static=True, converter=_host_float)
+    reference_uncertainty_fraction: HostTable = eqx.field(
+        static=True, converter=_host_float
+    )
     included_factors: tuple[str, ...] = eqx.field(static=True)
     provenance_id: str = eqx.field(static=True)
 
@@ -39,17 +83,27 @@ class Normalization(eqx.Module):
         """Validate the declared structure before numerical use."""
         check_static(self)
         check_array(
-            self.photon_conversion, (self.photon_conversion.size,), (jnp.float64,)
+            self.photon_conversion,
+            (self.photon_conversion.size,),
+            (jnp.float64,),
+            name="Normalization.photon_conversion",
         )
         check_array(
             self.reference_uncertainty_fraction,
             self.photon_conversion.shape,
             (jnp.float64,),
+            name="Normalization.reference_uncertainty_fraction",
         )
 
 
 class Premises(eqx.Module):
-    """Six ordered physical premises, evidence codes and provenance sources."""
+    """Six ordered physical premises, evidence codes and provenance sources.
+
+    Attributes:
+        values: Truth value of each premise, shape (6,).
+        evidence: Evidence code of each premise, shape (6,).
+        source_ids: Six provenance identifiers, one per premise.
+    """
 
     values: Boolean = eqx.field(converter=jnp.asarray)
     evidence: I32 = eqx.field(converter=jnp.asarray)
@@ -65,16 +119,39 @@ class Premises(eqx.Module):
 
 
 class Products(eqx.Module):
-    """Exact monochromatic or fixed band-mean products with explicit support."""
+    """Exact monochromatic or fixed band-mean products with explicit support.
+
+    Attributes:
+        pixels: Detector pixel grid, in lambda/D with a frame.
+        normalization: Product conversions.
+        kind: Spectral kind, "monochromatic" or "band_mean".
+        wavelength_nm: Central wavelength per product, in nm, shape (n_products,).
+        limits_nm: Lower and upper wavelength limit per product, in nm, shape
+            (n_products, 2).
+        sampling_min_nm: Shortest wavelength used for sampling checks per
+            product, in nm, shape (n_products,).
+        campaign_sampling_min_nm: Campaign minimum wavelength, in nm; NaN if
+            none was declared. Scalar.
+        support_extent_xy: Support extents (x, y) per product, shape
+            (n_products, 2).
+        support_evidence: Evidence code of the support per product, shape
+            (n_products,).
+        support_source_ids: Provenance identifier of the support per product.
+        premises: Physical premises of the delivery.
+        optical_id: Identifier of the optical model.
+        spectral_weight_id: Identifier of the spectral weighting.
+        identity: Identity string of the delivery.
+        measure: Measure of the intensity values, integral by default.
+    """
 
     pixels: PixelGrid
     normalization: Normalization
     kind: str = eqx.field(static=True)
-    wavelength_nm: F64 = eqx.field(converter=jnp.asarray)
-    limits_nm: F64 = eqx.field(converter=jnp.asarray)
-    sampling_min_nm: F64 = eqx.field(converter=jnp.asarray)
-    campaign_sampling_min_nm: F64 = eqx.field(converter=jnp.asarray)
-    support_extent_xy: F64 = eqx.field(converter=jnp.asarray)
+    wavelength_nm: HostTable = eqx.field(static=True, converter=_host_float)
+    limits_nm: HostTable = eqx.field(static=True, converter=_host_float)
+    sampling_min_nm: HostTable = eqx.field(static=True, converter=_host_float)
+    campaign_sampling_min_nm: HostTable = eqx.field(static=True, converter=_host_float)
+    support_extent_xy: HostTable = eqx.field(static=True, converter=_host_float)
     support_evidence: I32 = eqx.field(converter=jnp.asarray)
     support_source_ids: tuple[str, ...] = eqx.field(static=True)
     premises: Premises
@@ -89,7 +166,13 @@ class Products(eqx.Module):
         return self.pixels.frame
 
     def __check_init__(self):
-        """Validate the declared structure before numerical use."""
+        """Validate the declared structure before numerical use.
+
+        Raises:
+            PrecisionError: If a float64 field has a narrower floating dtype.
+            TypeError: If a field has an incompatible type or dtype.
+            ValueError: If the declared structure is inconsistent.
+        """
         check_static(self)
         if not isinstance(self.measure, Measure):
             raise TypeError("products require a Measure")
@@ -97,19 +180,35 @@ class Products(eqx.Module):
             self.pixels.cell_area(self.measure.area)
         if self.pixels.unit != "lod" or self.pixels.frame is None:
             raise ValueError("Products require a lod grid with a frame")
-        count = self.wavelength_nm.size
-        if count < 1:
+        count = getattr(self.wavelength_nm, "size", None)
+        if count == 0:
             raise ValueError("At least one product is required")
-        for value in (
-            self.wavelength_nm,
-            self.sampling_min_nm,
+        for name in ("wavelength_nm", "sampling_min_nm"):
+            check_array(
+                getattr(self, name), (count,), (jnp.float64,), name=f"Products.{name}"
+            )
+        check_array(
             self.normalization.photon_conversion,
-        ):
-            check_array(value, (count,), (jnp.float64,))
-        check_array(self.limits_nm, (count, 2), (jnp.float64,))
-        check_array(self.support_extent_xy, (count, 2), (jnp.float64,))
+            (count,),
+            (jnp.float64,),
+            name="Normalization.photon_conversion",
+        )
+        check_array(
+            self.limits_nm, (count, 2), (jnp.float64,), name="Products.limits_nm"
+        )
+        check_array(
+            self.support_extent_xy,
+            (count, 2),
+            (jnp.float64,),
+            name="Products.support_extent_xy",
+        )
         check_array(self.support_evidence, (count,), (jnp.int32,))
-        check_array(self.campaign_sampling_min_nm, (), (jnp.float64,))
+        check_array(
+            self.campaign_sampling_min_nm,
+            (),
+            (jnp.float64,),
+            name="Products.campaign_sampling_min_nm",
+        )
         if len(self.support_source_ids) != count:
             raise ValueError("Support source count differs from product count")
 
@@ -124,6 +223,17 @@ class Reflection(eqx.Module):
     its residual is relative to the image's own maximum, which is below the
     off-frame peak and therefore stricter. Without a positive denominator, only
     exact identity passes.
+
+    Attributes:
+        kind: Reflection kind, "none" or "two_axis_pixel_flip_v1".
+        axes: Which source axes are reflected, shape (2,) as (x, y).
+        declaration_id: Identifier of the reflection declaration.
+        argument_id: Identifier of the supporting argument.
+        evidence: Evidence code of the declaration, scalar.
+        check_report_id: Identifier of the check report.
+        check_passed: Whether the mirror checks passed, one per product.
+        tolerance: Largest allowed mirror residual relative to the local peak,
+            dimensionless; defaults to MIRROR_TOLERANCE.
     """
 
     kind: str = eqx.field(static=True)
@@ -133,8 +243,10 @@ class Reflection(eqx.Module):
     evidence: I32 = eqx.field(converter=jnp.asarray)
     check_report_id: str = eqx.field(static=True)
     check_passed: Boolean = eqx.field(converter=jnp.asarray)
-    tolerance: F64 = eqx.field(
-        default_factory=lambda: jnp.asarray(MIRROR_TOLERANCE), converter=jnp.asarray
+    tolerance: HostTable = eqx.field(
+        static=True,
+        default_factory=lambda: _host_float(MIRROR_TOLERANCE),
+        converter=_host_float,
     )
 
     def __check_init__(self):
@@ -143,7 +255,7 @@ class Reflection(eqx.Module):
         check_array(self.axes, (2,), (jnp.bool_,))
         check_array(self.evidence, (), (jnp.int32,))
         check_array(self.check_passed, (self.check_passed.size,), (jnp.bool_,))
-        check_array(self.tolerance, (), (jnp.float64,))
+        check_array(self.tolerance, (), (jnp.float64,), name="Reflection.tolerance")
 
 
 class SampledGrid(eqx.Module):
@@ -157,14 +269,31 @@ class SampledGrid(eqx.Module):
     images, or ``"prefiltered_coefficients"``, the coefficient table a
     PrefilteredReader builds from them and keeps in their place. Readers are
     constructed only from samples.
+
+    Attributes:
+        intensity: Stored values, shape (product, sy, sx, row, column), in the
+            delivered units, float32 or float64, a bulk leaf: a float32
+            delivery stays float32, and a float64 delivery is rounded once to
+            the working precision of the process. A prefiltered reader builds
+            its coefficients in float64 from these stored samples.
+        source: Source-node pixel grid, in lambda/D.
+        products: Products the samples belong to.
+        reflection: Reflection declaration.
+        receipt_id: Identifier of the admission receipt.
+        profile_id: Identifier of the kernel profile admitted under; empty if
+            built outside admission.
+        stored: What ``intensity`` holds, "samples" or
+            "prefiltered_coefficients".
     """
 
-    intensity: jax.Array
+    intensity: jax.Array = eqx.field(converter=as_bulk_leaf)
     source: PixelGrid
     products: Products
     reflection: Reflection
     receipt_id: str = eqx.field(static=True)
-    _empirical_max_abs: F64 = eqx.field(default_factory=lambda: jnp.asarray(jnp.nan))
+    _empirical_max_abs: RealArray = eqx.field(
+        default_factory=lambda: np.nan, converter=as_float_leaf
+    )
     _has_checks: bool = eqx.field(static=True, default=False)
     profile_id: str = eqx.field(static=True, default="")
     stored: str = eqx.field(static=True, default="samples")
@@ -181,16 +310,28 @@ class SampledGrid(eqx.Module):
             (jnp.float32, jnp.float64),
         )
         check_array(self.reflection.check_passed, (count,), (jnp.bool_,))
-        check_array(self._empirical_max_abs, (), (jnp.float64,))
+        check_array(self._empirical_max_abs, (), FLOAT_DTYPES)
 
 
 class CheckSet(eqx.Module):
-    """Independent off-node images and optional independently supplied core peaks."""
+    """Independent off-node images and optional independently supplied core peaks.
 
-    source_xy_lod: F64 = eqx.field(converter=jnp.asarray)
-    intensity: jax.Array = eqx.field(converter=jnp.asarray)
+    Attributes:
+        source_xy_lod: Check source coordinates, shape (n_checks, 2), in lambda/D.
+        intensity: Independent check images, shape (n_checks, row, column), in
+            the delivered units.
+        product_index: Product of each check, shape (n_checks,).
+        core_peak: Independently supplied core peak per check, shape
+            (n_checks,), in the delivered units.
+        provenance_id: Identifier of the provenance record.
+        reference_method_id: Identifier of the reference method.
+        target_id: Identifier of the error target.
+    """
+
+    source_xy_lod: HostTable = eqx.field(static=True, converter=_host_float)
+    intensity: HostTable = eqx.field(static=True, converter=_host_image)
     product_index: I32 = eqx.field(converter=jnp.asarray)
-    core_peak: F64 = eqx.field(converter=jnp.asarray)
+    core_peak: HostTable = eqx.field(static=True, converter=_host_float)
     provenance_id: str = eqx.field(static=True)
     reference_method_id: str = eqx.field(static=True)
     target_id: str = eqx.field(static=True)
@@ -199,9 +340,14 @@ class CheckSet(eqx.Module):
         """Validate the declared structure before numerical use."""
         check_static(self)
         count = self.product_index.size
-        check_array(self.source_xy_lod, (count, 2), (jnp.float64,))
+        check_array(
+            self.source_xy_lod,
+            (count, 2),
+            (jnp.float64,),
+            name="CheckSet.source_xy_lod",
+        )
         check_array(self.product_index, (count,), (jnp.int32,))
-        check_array(self.core_peak, (count,), (jnp.float64,))
+        check_array(self.core_peak, (count,), (jnp.float64,), name="CheckSet.core_peak")
         if self.intensity.ndim != 3:
             raise ValueError("Check images require [query, row, column]")
         check_array(
@@ -216,11 +362,19 @@ class MirrorCheckSet(eqx.Module):
 
     Each product must include x-negative, y-negative and both-negative checks.
     These finite comparisons are empirical evidence, never a global bound.
+
+    Attributes:
+        source_xy_lod: Check source coordinates, shape (n_checks, 2), in lambda/D.
+        indices_xy: Signed node indices (x, y), shape (n_checks, 2).
+        intensity: Independent node images, shape (n_checks, row, column), in
+            the delivered units.
+        product_index: Product of each check, shape (n_checks,).
+        provenance_id: Identifier of the provenance record.
     """
 
-    source_xy_lod: F64 = eqx.field(converter=jnp.asarray)
+    source_xy_lod: HostTable = eqx.field(static=True, converter=_host_float)
     indices_xy: I32 = eqx.field(converter=jnp.asarray)
-    intensity: jax.Array = eqx.field(converter=jnp.asarray)
+    intensity: HostTable = eqx.field(static=True, converter=_host_image)
     product_index: I32 = eqx.field(converter=jnp.asarray)
     provenance_id: str = eqx.field(static=True)
 
@@ -228,7 +382,12 @@ class MirrorCheckSet(eqx.Module):
         """Validate the declared structure before numerical use."""
         check_static(self)
         count = self.product_index.size
-        check_array(self.source_xy_lod, (count, 2), (jnp.float64,))
+        check_array(
+            self.source_xy_lod,
+            (count, 2),
+            (jnp.float64,),
+            name="MirrorCheckSet.source_xy_lod",
+        )
         check_array(self.indices_xy, (count, 2), (jnp.int32,))
         check_array(self.product_index, (count,), (jnp.int32,))
         if self.intensity.ndim != 3:
@@ -241,7 +400,8 @@ class MirrorCheckSet(eqx.Module):
 
 
 def _positive(values):
-    return bool(jnp.all(jnp.isfinite(values) & (values > 0)))
+    values = np.asarray(values)
+    return bool(np.all(np.isfinite(values) & (values > 0)))
 
 
 def _metadata_reasons(products, reflection):
@@ -249,39 +409,35 @@ def _metadata_reasons(products, reflection):
     pixels, norm = products.pixels, products.normalization
     premises = products.premises
     if (
-        not bool(jnp.all((premises.evidence >= 1) & (premises.evidence <= 2)))
+        not bool(np.all((premises.evidence >= 1) & (premises.evidence <= 2)))
         or not all(premises.source_ids)
         or not all(
             (products.identity, products.optical_id, products.spectral_weight_id)
         )
     ):
         reasons |= Reason.METADATA_MISSING
-    if not bool(jnp.all(premises.values[:4])):
+    if not bool(np.all(premises.values[:4])):
         reasons |= Reason.FRAME_UNSUPPORTED
     if not bool(premises.values[5]):
         reasons |= Reason.METADATA_CONFLICT
     if not bool(premises.values[4]):
         reasons |= Reason.NORMALIZATION_UNSUPPORTED
-    basis = jnp.asarray(pixels.basis)
-    norms = jnp.sum(basis * basis, axis=0)
-    dot = float(jnp.sum(basis[:, 0] * basis[:, 1]))
-    orthogonal = abs(dot) <= 8 * math.ulp(1.0) * math.sqrt(float(jnp.prod(norms)))
+    basis = np.asarray(pixels.basis)
+    norms = np.sum(basis * basis, axis=0)
+    dot = float(np.sum(basis[:, 0] * basis[:, 1]))
+    orthogonal = abs(dot) <= 8 * math.ulp(1.0) * math.sqrt(float(np.prod(norms)))
     if (
         pixels.unit != "lod"
         or not _positive(norms)
-        or not bool(jnp.all(jnp.isfinite(basis)))
-        or not bool(
-            jnp.all(jnp.isfinite(jnp.asarray((pixels.center_x, pixels.center_y))))
-        )
+        or not bool(np.all(np.isfinite(basis)))
+        or not bool(np.all(np.isfinite(np.asarray((pixels.center_x, pixels.center_y)))))
         or not orthogonal
     ):
         reasons |= Reason.FRAME_UNSUPPORTED
     if reflection.kind == "two_axis_pixel_flip_v1":
-        expected = jnp.asarray([(n - 1) / 2 for n in pixels.shape[::-1]])
+        expected = np.asarray([(n - 1) / 2 for n in pixels.shape[::-1]])
         if (
-            not bool(
-                jnp.all(jnp.asarray((pixels.center_x, pixels.center_y)) == expected)
-            )
+            not bool(np.all(np.asarray((pixels.center_x, pixels.center_y)) == expected))
             or float(basis[0, 1]) != 0
             or float(basis[1, 0]) != 0
         ):
@@ -292,16 +448,14 @@ def _metadata_reasons(products, reflection):
         or not norm.provenance_id
     ):
         reasons |= Reason.NORMALIZATION_UNSUPPORTED
-    uncertainty = norm.reference_uncertainty_fraction
+    uncertainty = np.asarray(norm.reference_uncertainty_fraction)
     if not bool(
-        jnp.all(
-            jnp.isnan(uncertainty) | (jnp.isfinite(uncertainty) & (uncertainty >= 0))
-        )
+        np.all(np.isnan(uncertainty) | (np.isfinite(uncertainty) & (uncertainty >= 0)))
     ):
         reasons |= Reason.NORMALIZATION_UNSUPPORTED
     if (
         not _positive(products.support_extent_xy)
-        or not bool(jnp.all(products.support_evidence == 1))
+        or not bool(np.all(products.support_evidence == 1))
         or not all(products.support_source_ids)
     ):
         reasons |= Reason.UNKNOWN_BANDWIDTH
@@ -321,10 +475,9 @@ def _metadata_reasons(products, reflection):
     return reasons
 
 
-def _local_peak(image, source, pixels):
-    coordinates = jnp.asarray(pixels.coordinates())
-    selected = jnp.sum((coordinates - source[:, None, None]) ** 2, axis=0) <= 1.0
-    return float(jnp.max(jnp.where(selected, image, -jnp.inf)))
+def _local_peak(image, source, coordinates):
+    selected = np.sum((coordinates - source[:, None, None]) ** 2, axis=0) <= 1.0
+    return float(np.max(np.where(selected, image, -np.inf)))
 
 
 def _symmetry_checks(cube, lattice, products, reflection, checks):
@@ -333,8 +486,13 @@ def _symmetry_checks(cube, lattice, products, reflection, checks):
     passed = [True] * count
     residuals, axis_residuals, axis_exact = [], [], []
     tolerance = float(reflection.tolerance)
+    coordinates = host_build(
+        lambda pixels: np.asarray(pixels.coordinates()),
+        products.pixels,
+        what="detector coordinates",
+    )
     declared = (
-        bool(jnp.all(reflection.axes))
+        bool(np.all(reflection.axes))
         and int(reflection.evidence) in (1, 2)
         and all(
             (
@@ -353,17 +511,18 @@ def _symmetry_checks(cube, lattice, products, reflection, checks):
     else:
         if checks.intensity.shape[1:] != products.pixels.shape:
             raise ValueError("Mirror detector shape differs from samples")
+        images = np.asarray(checks.intensity)
         categories = [set() for _ in range(count)]
         valid_offsets, _, _ = offset_evidence(
-            checks.source_xy_lod,
+            np.asarray(checks.source_xy_lod),
             origin_xy(lattice),
             spacing_xy(lattice),
             checks.indices_xy,
         )
         valid = (
             valid_offsets
-            and bool(jnp.all(jnp.isfinite(checks.intensity) & (checks.intensity >= 0)))
-            and bool(jnp.all(jnp.isfinite(checks.source_xy_lod)))
+            and bool(np.all(np.isfinite(images) & (images >= 0)))
+            and bool(np.all(np.isfinite(checks.source_xy_lod)))
             and bool(checks.provenance_id)
         )
         if not valid:
@@ -380,19 +539,19 @@ def _symmetry_checks(cube, lattice, products, reflection, checks):
                 reasons |= Reason.SYMMETRY_REFERENCE_INVALID
                 continue
             categories[product].add((ix < 0, iy < 0))
-            reference = checks.intensity[index].astype(jnp.float64)
-            predicted = cube[product, abs(iy), abs(ix)].astype(jnp.float64)
+            reference = np.asarray(checks.intensity[index], dtype=np.float64)
+            predicted = np.asarray(cube[product, abs(iy), abs(ix)], dtype=np.float64)
             if ix < 0:
                 predicted = predicted[:, ::-1]
             if iy < 0:
                 predicted = predicted[::-1, :]
-            peak = _local_peak(reference, checks.source_xy_lod[index], products.pixels)
+            peak = _local_peak(reference, checks.source_xy_lod[index], coordinates)
             if not math.isfinite(peak) or peak <= 0:
                 reasons |= Reason.SYMMETRY_REFERENCE_INVALID
                 passed[product] = False
                 residuals.append(math.inf)
                 continue
-            residual = float(jnp.max(jnp.abs(reference - predicted))) / peak
+            residual = float(np.max(np.abs(reference - predicted))) / peak
             residuals.append(residual)
             if not residual <= tolerance:
                 reasons |= Reason.SYMMETRY_CHECK_FAILED
@@ -412,13 +571,13 @@ def _symmetry_checks(cube, lattice, products, reflection, checks):
                     if axis == 0
                     else cube[product, 0, start:stop]
                 )
-                indices = jnp.arange(start, stop, dtype=jnp.float64)
-                zeros = jnp.zeros_like(indices)
-                source = jnp.stack(
+                indices = np.arange(start, stop, dtype=np.float64)
+                zeros = np.zeros_like(indices)
+                source = np.stack(
                     (zeros, indices) if axis == 0 else (indices, zeros), axis=1
                 )
                 source = source * spacing_xy(lattice)
-                exact, relative = _axis_residuals(images, source, products.pixels, axis)
+                exact, relative = _axis_residuals(images, source, coordinates, axis)
                 values = relative.tolist()
                 axis_residuals.extend(values)
                 identities = exact.tolist()
@@ -438,32 +597,43 @@ def _symmetry_checks(cube, lattice, products, reflection, checks):
     )
 
 
-@eqx.filter_jit
-def _axis_residuals(images, sources, pixels, axis):
-    integer = jnp.int32 if images.dtype == jnp.float32 else jnp.int64
-    bits = jax.lax.bitcast_convert_type(images, integer)
+def _axis_residuals(images, sources, coordinates, axis):
+    integer = np.int32 if images.dtype == np.float32 else np.int64
+    bits = images.view(integer)
     # Numeric identity allows both signed zeros but preserves subnormal samples.
-    bits = jnp.where((bits & jnp.iinfo(integer).max) == 0, 0, bits)
+    bits = np.where((bits & np.iinfo(integer).max) == 0, 0, bits)
     flipped_bits = bits[:, :, ::-1] if axis == 0 else bits[:, ::-1, :]
-    exact = jnp.all(bits == flipped_bits, axis=(1, 2))
-    images = images.astype(jnp.float64)
-    coordinates = jnp.asarray(pixels.coordinates())
+    exact = np.all(bits == flipped_bits, axis=(1, 2))
+    minimum_normal = np.finfo(images.dtype).tiny
+    images = np.asarray(images, dtype=np.float64)
     selected = (
-        jnp.sum((coordinates[None] - sources[:, :, None, None]) ** 2, axis=1) <= 1.0
+        np.sum((coordinates[None] - sources[:, :, None, None]) ** 2, axis=1) <= 1.0
     )
-    peaks = jnp.where(
-        jnp.any(selected, axis=(1, 2)),
-        jnp.max(jnp.where(selected, images, -jnp.inf), axis=(1, 2)),
+    peaks = np.where(
+        np.any(selected, axis=(1, 2)),
+        np.max(np.where(selected, images, -np.inf), axis=(1, 2)),
         # Sources beyond the frame have no in-stamp peak; the image maximum is
         # below theirs, so the relative residual is the stricter one.
-        jnp.max(images, axis=(1, 2)),
+        np.max(images, axis=(1, 2)),
     )
     flipped = images[:, :, ::-1] if axis == 0 else images[:, ::-1, :]
-    differences = jnp.max(jnp.abs(images - flipped), axis=(1, 2))
-    positive = peaks > 0
-    relative = differences / jnp.where(positive, peaks, 1.0)
+    differences = np.max(np.abs(images - flipped), axis=(1, 2))
+    positive = peaks >= minimum_normal
+    relative = differences / np.where(positive, peaks, 1.0)
     # Exact invariance does not require an in-stamp relative denominator.
-    return exact, jnp.where(positive, relative, jnp.nan)
+    return exact, np.where(positive, relative, np.nan)
+
+
+def _host_tables(value):
+    """Yield the host tables of a Module tree in field order."""
+    if isinstance(value, HostTable):
+        yield value
+    elif isinstance(value, eqx.Module):
+        for field in dataclasses.fields(value):
+            yield from _host_tables(getattr(value, field.name, None))
+    elif isinstance(value, (tuple, list)):
+        for item in value:
+            yield from _host_tables(item)
 
 
 def _digest(*values):
@@ -471,6 +641,9 @@ def _digest(*values):
     for value in values:
         leaves, tree = jax.tree_util.tree_flatten(value)
         digest.update(str(tree).encode())
+        for table in _host_tables(value):
+            digest.update(str((table.shape, table.dtype.str)).encode())
+            digest.update(hashlib.sha256(table.values.tobytes()).digest())
         for leaf in leaves:
             if eqx.is_array(leaf):
                 digest.update(str((leaf.shape, leaf.dtype)).encode())
@@ -544,10 +717,6 @@ def admit_grid(
         for pair in provenance
     ):
         raise TypeError("Provenance requires a tuple of (key, text) string pairs")
-    if not jax.config.x64_enabled:
-        return Admission(
-            None, Receipt(provenance=provenance), int(Reason.PRECISION_UNAVAILABLE)
-        )
     if not hasattr(intensity_nodes, "shape") or len(intensity_nodes.shape) != 4:
         raise ValueError("Nodes require [product, source, row, column]")
     allocations = estimate_memory(
@@ -566,15 +735,15 @@ def admit_grid(
             allocation_estimate=tuple(allocations.items()), provenance=provenance
         )
         return Admission(None, receipt, int(Reason.MEMORY_LIMIT))
-    nodes = jnp.asarray(intensity_nodes)
-    offsets = jnp.asarray(offsets_xy_lod)
-    indices = jnp.asarray(indices_xy)
+    nodes = np.asarray(intensity_nodes)
+    offsets = np.asarray(offsets_xy_lod)
+    indices = np.asarray(indices_xy)
     offset_dtype = (
         offsets.dtype
         if offset_original_dtype is None
-        else jnp.dtype(offset_original_dtype)
+        else np.dtype(offset_original_dtype)
     )
-    if offset_dtype not in (jnp.dtype(jnp.float32), jnp.dtype(jnp.float64)):
+    if offset_dtype not in FLOAT_DTYPES:
         raise TypeError("Original offsets require float32 or float64 precision")
     if nodes.ndim != 4:
         raise ValueError("Nodes require [product, source, row, column]")
@@ -610,7 +779,7 @@ def admit_grid(
     sy, sx = lattice.shape
     # Numerical buffers keep occupancy validation bounded by the delivery size.
     # Never allocate the declared rectangle when its size exceeds delivered rows.
-    linear = indices[:, 1].astype(jnp.int64) * sx + indices[:, 0]
+    linear = indices[:, 1].astype(np.int64) * sx + indices[:, 0]
     reasons |= index_reasons(indices, lattice.shape)
     if min(sy, sx) < profile.minimum_size(reflected):
         reasons |= Reason.INCOMPLETE_STENCIL
@@ -650,7 +819,7 @@ def admit_grid(
         reasons |= Reason.INCOMPLETE_STENCIL
     receipt = Receipt(
         profile_id=profile.identity,
-        execution_profile=f"jax-{jax.__version__}:{jax.default_backend()}:float64",
+        execution_profile=f"jax-{jax.__version__}:{jax.default_backend()}:{float_dtype()}",
         offset_dtype=str(offset_dtype),
         provenance=provenance,
         offset_tolerance_xy=tau,
@@ -692,7 +861,7 @@ def admit_grid(
     if prefiltered:
         designs = design_grid(profile, products, lattice, reflected, domain)
         receipt = replace(receipt, kernel_design=design_record(designs))
-    order = jnp.argsort(linear)
+    order = np.argsort(linear)
     cube = nodes[:, order].reshape(count, sy, sx, *products.pixels.shape)
     if reflected:
         symmetry_reasons, passed, mirror, axes, exact = _symmetry_checks(
@@ -733,18 +902,14 @@ def admit_grid(
     if checks is not None:
         if checks.intensity.shape[1:] != products.pixels.shape:
             raise ValueError("Check detector shape differs from samples")
+        images, peaks = np.asarray(checks.intensity), np.asarray(checks.core_peak)
         valid = (
             checks.product_index.size > 0
             and all(
                 (checks.provenance_id, checks.reference_method_id, checks.target_id)
             )
-            and bool(jnp.all(jnp.isfinite(checks.intensity) & (checks.intensity >= 0)))
-            and bool(
-                jnp.all(
-                    jnp.isnan(checks.core_peak)
-                    | (jnp.isfinite(checks.core_peak) & (checks.core_peak > 0))
-                )
-            )
+            and bool(np.all(np.isfinite(images) & (images >= 0)))
+            and bool(np.all(np.isnan(peaks) | (np.isfinite(peaks) & (peaks > 0))))
         )
         if not valid:
             return Admission(None, receipt, int(Reason.DATA_INVALID))
@@ -759,7 +924,14 @@ def admit_grid(
                 return Admission(
                     None, receipt, int(result.reason_bits) | int(Reason.DATA_INVALID)
                 )
-            error = float(jnp.max(jnp.abs(result.intensity - checks.intensity[index])))
+            error = float(
+                np.max(
+                    np.abs(
+                        np.asarray(result.intensity, dtype=np.float64)
+                        - checks.intensity[index]
+                    )
+                )
+            )
             absolute.append(error)
             relative.append(error / float(checks.core_peak[index]))
         empirical = max(absolute)
@@ -776,12 +948,12 @@ def admit_grid(
             ),
         )
         grid = SampledGrid(
-            cube,
+            grid.intensity,
             lattice,
             products,
             reflection,
             identity,
-            jnp.asarray(empirical),
+            empirical,
             True,
             profile.identity,
         )

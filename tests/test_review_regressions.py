@@ -8,15 +8,16 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from conftest import delivery, make_reader
+from conftest import delivery, make_reader, replace_at
 from hypothesis import given
 from hypothesis import strategies as st
 from optixstuff.grids import Frame
 
 import sinchole as sc
-from sinchole.geometry import origin_xy, spacing_xy
+from sinchole.evidence import Reason
+from sinchole.geometry import origin_xy, source_grid, spacing_xy
 from sinchole.kernel import exact_quotient_floor_v1
-from sinchole.reader import estimate_memory
+from sinchole.reader import Interpolator, estimate_memory, read_batch
 
 
 @pytest.mark.parametrize("target", ["mirror", "axis"])
@@ -25,17 +26,18 @@ def test_relaxed_symmetry_tolerance_refused(quadrant_delivery, target):
     data = dict(quadrant_delivery)
     if target == "mirror":
         checks = data["mirror_checks"]
-        data["mirror_checks"] = eqx.tree_at(
-            lambda c: c.intensity, checks, checks.intensity.at[0, 0, 0].add(0.01)
+        data["mirror_checks"] = replace_at(
+            checks,
+            lambda c: c.intensity,
+            np.asarray(checks.intensity)
+            + (np.indices(checks.intensity.shape).sum(axis=0) == 0) * 0.01,
         )
     else:
         data["intensity_nodes"] = data["intensity_nodes"].at[0, 0, 0, 0].add(0.01)
-    data["reflection"] = eqx.tree_at(
-        lambda r: r.tolerance, data["reflection"], jnp.array(1.0)
-    )
+    data["reflection"] = replace_at(data["reflection"], lambda r: r.tolerance, 1.0)
     result = sc.admit_grid(**data)
     assert not result.admitted
-    assert result.reason_bits & sc.Reason.SYMMETRY_UNSUPPORTED
+    assert result.reason_bits & Reason.SYMMETRY_UNSUPPORTED
     assert result.receipt.mirror_local_peak == ()
     assert result.receipt.axis_relative == ()
 
@@ -84,22 +86,22 @@ def test_source_count_memory_accounting(half):
 def test_supported_metadata_range(full_delivery, field, value):
     """Fails if unsupported lattice or domain scales can issue a reader."""
     data = dict(full_delivery)
-    reason = sc.Reason.METADATA_CONFLICT
+    reason = Reason.METADATA_CONFLICT
     if field in ("pitch", "origin"):
         lattice = data["declared_lattice"]
         origin = origin_xy(lattice) if field == "pitch" else [value, value]
         spacing = [value, value] if field == "pitch" else spacing_xy(lattice)
         if field == "pitch" and value < 1e-150:
             with pytest.raises(ValueError, match="nonsingular"):
-                sc.source_grid(origin, spacing, lattice.shape, lattice.frame)
+                source_grid(origin, spacing, lattice.shape, lattice.frame)
             return
-        data["declared_lattice"] = sc.source_grid(
+        data["declared_lattice"] = source_grid(
             origin, spacing, lattice.shape, lattice.frame
         )
-        reason = sc.Reason.LAYOUT_UNSUPPORTED
+        reason = Reason.LAYOUT_UNSUPPORTED
     elif field == "annulus":
         data["domain"] = sc.Domain(
-            "annulus", "closed", jnp.zeros((2, 2)), jnp.array([value, 2 * value])
+            "annulus", "closed", np.zeros((2, 2)), [value, 2 * value]
         )
     else:
         data["domain"] = sc.Domain(
@@ -116,7 +118,7 @@ def test_annulus_inclusive_coverage_corner(full_delivery):
     iy, ix = np.indices((32, 32), dtype=np.int32)
     indices = np.stack((ix.ravel(), iy.ravel()), axis=1)
     data.update(
-        declared_lattice=sc.source_grid(
+        declared_lattice=source_grid(
             jnp.zeros(2),
             jnp.full(2, 0.25),
             (32, 32),
@@ -129,7 +131,7 @@ def test_annulus_inclusive_coverage_corner(full_delivery):
             "annulus",
             "closed",
             jnp.zeros((2, 2)),
-            jnp.array([0.0, math.hypot(3.75, 3.75)]),
+            [0.0, math.hypot(3.75, 3.75)],
         ),
     )
     result = sc.admit_grid(**data)
@@ -147,7 +149,7 @@ def test_negative_subnormal_samples(full_delivery, dtype):
     nodes = np.array(full_delivery["intensity_nodes"], dtype=dtype)
     nodes[0, 0, 0, 0] = -np.nextafter(dtype(0), dtype(1))
     result = sc.admit_grid(**{**full_delivery, "intensity_nodes": nodes})
-    assert not result.admitted and result.reason_bits & sc.Reason.DATA_INVALID
+    assert not result.admitted and result.reason_bits & Reason.DATA_INVALID
     nodes[0, 0, 0, 0] = -0.0
     nodes[0, 0, 0, 1] = 0.0
     assert sc.admit_grid(**{**full_delivery, "intensity_nodes": nodes}).admitted
@@ -161,7 +163,7 @@ def test_original_offset_precision_after_conversion(full_delivery):
     )
     data = {**full_delivery, "offsets_xy_lod": original.astype(float) / arcsec_per_lod}
     refused = sc.admit_grid(**data)
-    assert not refused.admitted and refused.reason_bits & sc.Reason.GRID_NONUNIFORM
+    assert not refused.admitted and refused.reason_bits & Reason.GRID_NONUNIFORM
     admitted = sc.admit_grid(**data, offset_original_dtype=jnp.float32)
     assert admitted.admitted and admitted.receipt.offset_dtype == "float32"
     scale = np.max(np.abs(data["offsets_xy_lod"]), axis=0).astype(np.float32)
@@ -196,7 +198,7 @@ def test_axis_exact_separate_from_relative(quadrant_delivery):
     far = 20 * 21
     nodes = quadrant_delivery["intensity_nodes"].at[0, far, 0, 0].add(0.01)
     bad = sc.admit_grid(**{**quadrant_delivery, "intensity_nodes": nodes})
-    assert not bad.admitted and bad.reason_bits & sc.Reason.SYMMETRY_CHECK_FAILED
+    assert not bad.admitted and bad.reason_bits & Reason.SYMMETRY_CHECK_FAILED
     assert any(
         not e and r > 1e-6
         for e, r in zip(bad.receipt.axis_exact, bad.receipt.axis_relative, strict=True)
@@ -233,6 +235,7 @@ floor_modes = (
 )
 
 
+@pytest.mark.float64_only(reason="Float64 floor boundaries and subnormal bit patterns")
 @given(seed=st.integers(min_value=0, max_value=2**32 - 1))
 def test_supported_range_floor_fraction_property(seed):
     """Fails if supported scales or edge neighbours select an inexact floor."""
@@ -266,6 +269,9 @@ def test_supported_range_floor_fraction_property(seed):
         np.testing.assert_array_equal(fn(*args), expected)
 
 
+@pytest.mark.float64_only(
+    reason="Float64 stencil weights against the independent oracle"
+)
 @pytest.mark.parametrize("quadrant", [False, True])
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
 def test_independent_reference_random_and_edges(quadrant, dtype):
@@ -293,7 +299,7 @@ def test_independent_reference_random_and_edges(quadrant, dtype):
         for direction in [-np.inf, np.inf]
     ]
     q = jnp.asarray(queries)
-    result = eqx.filter_jit(sc.read_batch)(reader, q, jnp.zeros(len(q), jnp.int32))
+    result = eqx.filter_jit(read_batch)(reader, q, jnp.zeros(len(q), jnp.int32))
     assert np.all(result.accepted)
     for i, query in enumerate(queries):
         expected, scale = reference_read(data, query)
@@ -302,6 +308,9 @@ def test_independent_reference_random_and_edges(quadrant, dtype):
         )
 
 
+@pytest.mark.float64_only(
+    reason="Float64 stencil weights against the independent oracle"
+)
 def test_independent_reference_detects_one_tap_shift(full_delivery, full_reader):
     """Fails if the analytic query cannot distinguish a one-tap y shift."""
     from reference_reader import reference_read
@@ -327,43 +336,32 @@ def test_axis_exact_preserves_subnormal_discrepancy(quadrant_delivery, dtype):
     nodes[0, 20 * 21, 0, 0] = np.nextafter(dtype(0), dtype(1))
     result = sc.admit_grid(**{**quadrant_delivery, "intensity_nodes": nodes})
     assert not result.admitted
-    assert result.reason_bits & sc.Reason.SYMMETRY_CHECK_FAILED
+    assert result.reason_bits & Reason.SYMMETRY_CHECK_FAILED
     assert not result.receipt.axis_exact[20]
     assert math.isnan(result.receipt.axis_relative[20])
 
 
 def test_reflection_tolerance_range_on_full_grid(full_delivery):
     """Fails if an inactive reflection declaration can carry a relaxed tolerance."""
-    reflection = eqx.tree_at(
-        lambda r: r.tolerance, full_delivery["reflection"], jnp.array(1.0)
-    )
+    reflection = replace_at(full_delivery["reflection"], lambda r: r.tolerance, 1.0)
     result = sc.admit_grid(**{**full_delivery, "reflection": reflection})
     assert not result.admitted
-    assert result.reason_bits & sc.Reason.SYMMETRY_UNSUPPORTED
+    assert result.reason_bits & Reason.SYMMETRY_UNSUPPORTED
 
 
 @pytest.mark.parametrize(
-    "domain",
+    "shape, bounds, radial",
     [
-        sc.Domain("annulus", "closed", jnp.zeros((2, 2)), jnp.array([1e-200, 2e-200])),
-        sc.Domain(
-            "annulus",
-            "closed",
-            jnp.zeros((2, 2)),
-            jnp.array([0.0, math.nextafter(1e6, math.inf)]),
-        ),
-        sc.Domain(
-            "box",
-            "closed",
-            jnp.array([[-1.0, -1.0], [math.nextafter(1e6, math.inf), 1.0]]),
-            jnp.zeros(2),
-        ),
+        ("annulus", ((0, 0), (0, 0)), (1e-200, 2e-200)),
+        ("annulus", ((0, 0), (0, 0)), (0.0, math.nextafter(1e6, math.inf))),
+        ("box", ((-1.0, -1.0), (math.nextafter(1e6, math.inf), 1.0)), (0.0, 0.0)),
     ],
 )
-def test_reader_constructor_enforces_domain_range(full_reader, domain):
+def test_reader_constructor_enforces_domain_range(full_reader, shape, bounds, radial):
+    domain = sc.Domain(shape, "closed", bounds, radial)
     reader = full_reader
     with pytest.raises(ValueError, match="supported numeric range"):
-        sc.Interpolator(
+        Interpolator(
             reader.grid,
             domain,
             reader.profile,

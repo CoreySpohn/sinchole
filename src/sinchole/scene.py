@@ -1,22 +1,49 @@
 """Extended-scene rendering from a fixed set of prefiltered coefficient images."""
 
+from abc import abstractmethod
+from typing import NamedTuple
+
 import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
+from hwoutils.precision import like, require_float64
 
-from sinchole._types import F64, I32, check_array, check_static
-from sinchole.domain import coverage
+from sinchole._types import FLOAT_DTYPES, I32, RealArray, check_array, check_static
+from sinchole.domain import covered_start
 from sinchole.evidence import BoundKind, MemoryLimit, Reason, Status
-from sinchole.kernel import flush_subnormal
-from sinchole.reader import ImageRead, PrefilteredReader, _require_precision
+from sinchole.geometry import array_namespace, raster_axes
+from sinchole.reader import ImageRead, PrefilteredReader
 
 # Detector columns widened to binary64 at a time when a narrower table is
 # contracted with binary64 accumulation; the whole table is never widened.
 CONTRACT_COLUMNS = 1024
 
 
-class SceneRenderer(eqx.Module):
+class AbstractSceneOperator(eqx.Module):
+    """A linear map from native source-pixel flux to a detector image.
+
+    Operators over disjoint cell masks compose by summing their images.
+    A lit cell must be covered by at least one operator for the sum to be valid.
+    """
+
+    @abstractmethod
+    def render(self, flux, grid):
+        """Return the image and the source cells this operator covers.
+
+        Args:
+            flux: Source flux [sy, sx] on the source grid ``grid``, one value per
+                pixel. A nonfinite value counts as zero.
+            grid: The source grid of ``flux``.
+
+        Returns:
+            ``(image, covered)``: the finite native detector array, linear in
+            ``flux``, and a boolean [sy, sx] mask of the cells the operator
+            renders. The image holds no light from a cell outside the mask.
+        """
+
+
+class SceneRenderer(AbstractSceneOperator):
     """Render many sources at once as one contraction of coefficient images.
 
     A prefiltered read is linear in the coefficient images, so the image of a
@@ -46,6 +73,18 @@ class SceneRenderer(eqx.Module):
     Rendering refuses the whole image when any contributing source cannot be
     read. A source contributes when its flux, or its raster value, is nonzero;
     zero-flux entries are padding and may hold any position.
+
+    Attributes:
+        reader: Prefiltered reader whose policy, domain and coverage apply.
+        table: Coefficient images of the stored touched nodes, shape
+            (rows, pixels), in the storage dtype and unflipped.
+        lookup: Row of ``table`` for each signed touched node, shape
+            (rows_y, columns_x); the row count marks an absent node.
+        nodes: Touched signed lattice nodes relative to the touched rectangle,
+            shape (n_nodes, 2) as (row, column).
+        product_index: Index of the one product this renderer serves.
+        margin_nodes: Lattice nodes added around the touched set.
+        scale: Constant multiplied into every rendered image.
     """
 
     reader: PrefilteredReader
@@ -54,7 +93,8 @@ class SceneRenderer(eqx.Module):
     nodes: I32
     product_index: int = eqx.field(static=True)
     margin_nodes: int = eqx.field(static=True)
-    accumulate: str = eqx.field(static=True)
+    _storage_accumulation: bool = eqx.field(static=True)
+    scale: float = eqx.field(static=True)
     _corner_xy: tuple[int, int] = eqx.field(static=True)
 
     def __init__(
@@ -64,7 +104,8 @@ class SceneRenderer(eqx.Module):
         source_xy_lod,
         *,
         margin_nodes=1,
-        accumulate="float64",
+        accumulate=None,
+        scale=1.0,
     ):
         """Gather the coefficient images that reads near the given positions touch.
 
@@ -77,10 +118,11 @@ class SceneRenderer(eqx.Module):
             margin_nodes: Lattice nodes added around the touched set in every
                 direction, so positions may move by that many node spacings (in
                 a fit, for example) before a render refuses.
-            accumulate: ``"float64"`` (binary64 accumulation) or ``"storage"``
-                (accumulation in the table's storage dtype).
+            accumulate: ``"float64"`` requires a binary64 reader; ``"storage"``
+                uses the table dtype. None uses the reader's working precision.
+            scale: Constant that ``render`` multiplies into the image, for
+                example a photon-unit conversion.
         """
-        _require_precision()
         if not isinstance(reader, PrefilteredReader):
             raise TypeError("SceneRenderer needs a PrefilteredReader")
         count = reader.grid.intensity.shape[0]
@@ -88,20 +130,21 @@ class SceneRenderer(eqx.Module):
             raise ValueError("product_index must be an available Python int")
         if type(margin_nodes) is not int or margin_nodes < 0:
             raise ValueError("margin_nodes must be a nonnegative integer")
-        if accumulate not in ("float64", "storage"):
+        if accumulate not in (None, "float64", "storage"):
             raise ValueError("accumulate must be 'float64' or 'storage'")
-        self.accumulate = accumulate
-        positions = jnp.asarray(source_xy_lod)
-        if positions.ndim != 2 or positions.shape[0] == 0:
+        if accumulate == "float64":
+            require_float64("sinchole scene float64 accumulation", reader._safe_query)
+        self._storage_accumulation = accumulate == "storage"
+        self.scale = float(scale)
+        positions = reader.prepare(source_xy_lod)
+        if positions.phase.ndim != 2 or positions.phase.shape[0] == 0:
             raise ValueError("Scene positions require a nonempty [source, 2] array")
-        check_array(positions, (positions.shape[0], 2), (jnp.float64,))
         self.reader, self.product_index = reader, product_index
         self.margin_nodes = margin_nodes
-        product = jnp.int32(product_index)
-        readable = jax.vmap(lambda q: reader._validate(q, product)[1])(positions)
+        readable = positions.finite & positions.member & positions.covered
         if not bool(jnp.all(readable)):
             raise ValueError("Scene positions must be finite, permitted and covered")
-        taps = jax.vmap(lambda q: reader.stencil(flush_subnormal(q)).nodes)(positions)
+        taps = jax.vmap(reader._stencil_at)(positions.phase, positions.start).nodes
         # Nodes that some covered read can use, as signed (low, high) per axis.
         size = reader.grid.source.shape[::-1]
         halo = reader.profile.halo
@@ -156,22 +199,33 @@ class SceneRenderer(eqx.Module):
         )
 
     @classmethod
-    def from_raster(cls, reader, product_index, x_lod, y_lod):
+    def from_raster(cls, reader, product_index, x_lod, y_lod, *, scale=1.0):
         """Gather the covered, permitted centers of a fixed raster.
 
         Unsupported centers may stay dark during a render. If no center is
         supported, one covered stencil suffices to represent the all-dark image.
+
+        Args:
+            reader: A PrefilteredReader; its policy, domain and coverage apply.
+            product_index: Python int, the one product this renderer serves.
+            x_lod: Raster pixel-center x coordinates, shape (W,), in lambda/D.
+            y_lod: Raster pixel-center y coordinates, shape (H,), in lambda/D.
+            scale: Constant that ``render`` multiplies into the image.
+
+        Returns:
+            A SceneRenderer covering the readable raster centers.
         """
-        x_lod, y_lod = jnp.asarray(x_lod), jnp.asarray(y_lod)
+        xp = array_namespace(x_lod, y_lod)
+        x_lod, y_lod = xp.asarray(x_lod), xp.asarray(y_lod)
         if x_lod.ndim != 1 or y_lod.ndim != 1 or not x_lod.size or not y_lod.size:
             raise ValueError("Raster axes must be nonempty coordinate vectors")
-        x, y = jnp.meshgrid(x_lod, y_lod, indexing="xy")
-        centers = jnp.stack((x.ravel(), y.ravel()), axis=1)
-        readable = jax.vmap(lambda q: reader._validate(q, product_index)[1])(centers)
-        positions = centers[readable]
+        x, y = xp.meshgrid(x_lod, y_lod, indexing="xy")
+        centers = xp.stack((x.ravel(), y.ravel()), axis=1)
+        prepared = reader.prepare(centers)
+        positions = centers[prepared.finite & prepared.covered & prepared.member]
         if not positions.shape[0]:
-            positions = reader._safe_query[None, :]
-        return cls(reader, product_index, positions, margin_nodes=0)
+            positions = np.asarray(reader._safe_position)[None, :]
+        return cls(reader, product_index, positions, margin_nodes=0, scale=scale)
 
     def __check_init__(self):
         """Validate the declared structure before numerical use."""
@@ -181,8 +235,18 @@ class SceneRenderer(eqx.Module):
         check_array(self.lookup, self.lookup.shape, (jnp.int32,))
         if self.table.ndim != 2 or not 0 < self.table.shape[0] <= count:
             raise ValueError("Scene table requires one row per stored touched node")
-        if self.accumulate not in ("float64", "storage"):
-            raise ValueError("accumulate must be 'float64' or 'storage'")
+
+    @property
+    def accumulate(self):
+        """Report the current contraction precision.
+
+        Returns:
+            "float64" for binary64 working precision, or "storage" for
+            storage accumulation or a float32 reader.
+        """
+        if self._storage_accumulation or self.reader._safe_query.dtype == jnp.float32:
+            return "storage"
+        return "float64"
 
     @property
     def _groups(self):
@@ -192,46 +256,62 @@ class SceneRenderer(eqx.Module):
     def _quadrant(self, node_x, node_y):
         """Sign quadrant of signed nodes: bit 0 for x < 0, bit 1 for y < 0."""
         if self._groups == 1:
-            return jnp.zeros(jnp.broadcast_shapes(node_x.shape, node_y.shape), int)
-        return (node_x < 0).astype(int) + 2 * (node_y < 0).astype(int)
+            return jnp.zeros(
+                jnp.broadcast_shapes(node_x.shape, node_y.shape), jnp.int32
+            )
+        return (node_x < 0).astype(jnp.int32) + 2 * (node_y < 0).astype(jnp.int32)
 
     def _scratch(self, working_bytes):
         rows, pixels = self.table.shape
         # Partial images per quadrant, then the image.
         working_bytes += (self._groups + 1) * pixels * 8
         # A narrower table is widened one block of detector columns at a time.
-        if self.table.dtype != jnp.float64 and self.accumulate == "float64":
-            working_bytes += rows * min(CONTRACT_COLUMNS, pixels) * 8
+        dtype = self.reader._safe_query.dtype
+        if not self._storage_accumulation and self.table.dtype != dtype:
+            working_bytes += rows * min(CONTRACT_COLUMNS, pixels) * dtype.itemsize
         limit = self.reader.memory.max_scratch_bytes
         if working_bytes > limit:
             raise MemoryLimit(f"scene scratch {working_bytes} bytes exceeds budget")
 
-    def _axis_ok(self, values, axis):
-        """Sanitize coordinates of one axis and flag the finite, covered ones."""
-        finite = jnp.isfinite(values)
-        clean = flush_subnormal(jnp.where(finite, values, 0.0))
-        safe = self.reader._safe_query
-        reflected = self.reader.grid.reflection.kind != "none"
-        covered = jax.vmap(
-            lambda v: coverage(
-                safe.at[axis].set(v),
-                self.reader.grid.source,
-                reflected,
-                self.reader.profile,
-            )
-        )(clean)
-        return clean, finite, covered
+    def _axis_stencil(self, values, axis):
+        """Compute one stencil per coordinate along a raster axis."""
+        reader = self.reader
+        xp = array_namespace(values)
+        other = reader._safe_position[1 - axis]
+        if xp is jnp:
+            other = like(other, values)
+        other = xp.broadcast_to(other, values.shape)
+        points = xp.stack((other, values) if axis else (values, other), axis=-1)
+        prepared = reader.prepare(points)
+        covered = covered_start(
+            prepared.start[:, axis : axis + 1],
+            (reader.grid.source.shape[1 - axis],),
+            reader.grid.reflection.kind != "none",
+            reader.profile,
+        )
+        ok = (prepared.finite & covered)[:, None]
+        safe_phase, safe_start = reader._safe_lattice()
+        stencil = jax.vmap(reader._stencil_at)(
+            jnp.where(ok, prepared.phase, safe_phase),
+            jnp.where(ok, prepared.start, safe_start),
+        )
+        return (
+            stencil.nodes[:, axis],
+            stencil.weights[:, axis],
+            prepared.finite,
+            covered,
+        )
 
     def _contract(self, amplitudes):
-        """Float64 partial images [groups, pixels] of amplitudes [groups, rows]."""
+        """Contract node amplitudes [groups, rows] to partial detector images."""
         table = self.table
         # Full precision keeps accelerator backends from a reduced-precision product.
         highest = jax.lax.Precision.HIGHEST
-        if table.dtype == jnp.float64 or self.accumulate == "storage":
+        if table.dtype == amplitudes.dtype or self._storage_accumulation:
             product = jnp.matmul(
                 amplitudes.astype(table.dtype), table, precision=highest
             )
-            return product.astype(jnp.float64)
+            return like(product, amplitudes)
         pixels = table.shape[1]
         width = min(CONTRACT_COLUMNS, pixels)
         blocks = pixels // width
@@ -239,25 +319,24 @@ class SceneRenderer(eqx.Module):
         def block(index, partial):
             columns = jax.lax.dynamic_slice_in_dim(table, index * width, width, 1)
             value = jnp.matmul(
-                amplitudes, columns.astype(jnp.float64), precision=highest
+                amplitudes, columns.astype(amplitudes.dtype), precision=highest
             )
             return jax.lax.dynamic_update_slice_in_dim(partial, value, index * width, 1)
 
         partial = jax.lax.fori_loop(
-            0, blocks, block, jnp.zeros((amplitudes.shape[0], pixels))
+            0, blocks, block, jnp.zeros((amplitudes.shape[0], pixels), amplitudes.dtype)
         )
         if blocks * width < pixels:
-            tail = table[:, blocks * width :].astype(jnp.float64)
+            tail = table[:, blocks * width :].astype(amplitudes.dtype)
             partial = partial.at[:, blocks * width :].set(
                 jnp.matmul(amplitudes, tail, precision=highest)
             )
         return partial
 
-    def _finish(self, amplitudes, accepted, sampling_ok, failures):
-        """Contract node amplitudes with the table and attach read diagnostics."""
-        reader = self.reader
+    def _image(self, amplitudes):
+        """Finite native image [ny, nx] of node amplitudes [groups, rows]."""
         partial = self._contract(amplitudes).reshape(
-            amplitudes.shape[0], *reader.products.pixels.shape
+            amplitudes.shape[0], *self.reader.products.pixels.shape
         )
         image = partial[0]
         if self._groups == 4:
@@ -269,15 +348,18 @@ class SceneRenderer(eqx.Module):
                 + partial[2][::-1, :]
                 + partial[3][::-1, ::-1]
             )
+        return image
+
+    def _finish(self, amplitudes, accepted, sampling_ok, failures):
+        """Contract node amplitudes with the table and attach read diagnostics."""
+        reader = self.reader
+        image = self._image(amplitudes)
         reason = jnp.asarray(Reason.BOUND_UNKNOWN, dtype=jnp.uint32)
         for failed, bit in failures:
             reason = reason | jnp.where(failed, jnp.uint32(bit), jnp.uint32(0))
-        product = jnp.int32(self.product_index)
-        ledger = reader.errors.evaluate(
-            reader._safe_query, product, reader._gain_xy, grid=reader.grid
-        )
+        ledger = reader.errors.evaluate(reader._safe_query, grid=reader.grid)
         return ImageRead(
-            jnp.where(accepted, image, jnp.nan),
+            jnp.where(accepted, image, like(jnp.nan, image)),
             accepted,
             sampling_ok,
             jnp.asarray(
@@ -287,12 +369,12 @@ class SceneRenderer(eqx.Module):
             reason,
             jnp.asarray(False),
             jnp.asarray(BoundKind.UNKNOWN, dtype=jnp.int32),
-            jnp.asarray(jnp.inf, dtype=jnp.float64),
-            jnp.asarray(jnp.nan, dtype=jnp.float64),
+            like(jnp.inf, image),
+            like(jnp.nan, image),
             ledger,
         )
 
-    def render_points(self, source_xy_lod: F64, flux: F64) -> ImageRead:
+    def render_points(self, source_xy_lod: RealArray, flux: RealArray) -> ImageRead:
         """Render point sources [Q, 2] with fluxes [Q] as one image.
 
         The image is the sum over sources of flux times that source's read, in
@@ -307,28 +389,34 @@ class SceneRenderer(eqx.Module):
         covered or outside the touched nodes refuses the whole image. Reads
         jump by the bump's edge value where a stencil switches cell, so
         position gradients are piecewise.
+
+        Args:
+            source_xy_lod: Source coordinates, shape (Q, 2), in lambda/D.
+            flux: Source fluxes, shape (Q,), as a multiplier on the delivered
+                per-unit-flux read.
+
+        Returns:
+            ImageRead with the summed image in delivered units and the
+            acceptance diagnostics.
         """
-        _require_precision()
-        queries, flux = jnp.asarray(source_xy_lod), jnp.asarray(flux)
-        if queries.ndim != 2:
-            raise ValueError("Scene coordinates require [source, 2]")
-        count = queries.shape[0]
-        check_array(queries, (count, 2), (jnp.float64,))
-        check_array(flux, (count,), (jnp.float64,))
         reader, taps = self.reader, self.reader.profile.taps
+        queries = reader.prepare(source_xy_lod)
+        flux = like(flux, reader._safe_query)
+        if queries.phase.ndim != 2:
+            raise ValueError("Scene coordinates require [source, 2]")
+        count = queries.phase.shape[0]
+        check_array(flux, (count,), FLOAT_DTYPES)
         rows = self.table.shape[0]
         groups = self._groups
         self._scratch(count * taps * taps * 40 + groups * (rows + 1) * 8)
-        finite = jnp.all(jnp.isfinite(queries), axis=1) & jnp.isfinite(flux)
-        clean = flush_subnormal(jnp.where(jnp.isfinite(queries), queries, 0.0))
-        member = jax.vmap(reader.domain.contains)(clean)
-        reflected = reader.grid.reflection.kind != "none"
-        covered = jax.vmap(
-            lambda q: coverage(q, reader.grid.source, reflected, reader.profile)
-        )(clean)
+        finite = queries.finite & jnp.isfinite(flux)
+        member, covered = queries.member, queries.covered
         readable = finite & member & covered
-        safe = jnp.where(readable[:, None], clean, reader._safe_query)
-        stencil = jax.vmap(reader.stencil)(safe)
+        safe_phase, safe_start = reader._safe_lattice()
+        stencil = jax.vmap(reader._stencil_at)(
+            jnp.where(readable[:, None], queries.phase, safe_phase),
+            jnp.where(readable[:, None], queries.start, safe_start),
+        )
         node, weight = stencil.nodes, stencil.weights
         index_x = node[:, 0, None, :] - self._corner_xy[0]
         index_y = node[:, 1, :, None] - self._corner_xy[1]
@@ -346,10 +434,10 @@ class SceneRenderer(eqx.Module):
         usable = readable & stored
         sampling_ok = jnp.all(usable | ~contributing)
         accepted = sampling_ok & (reader.policy.mode == "sampling")
-        amount = jnp.where(usable & contributing, flux, 0.0)
+        amount = jnp.where(usable, flux, like(0, flux))
         spread = amount[:, None, None] * weight[:, 1, :, None] * weight[:, 0, None, :]
         amplitudes = (
-            jnp.zeros((groups, rows + 1))
+            jnp.zeros((groups, rows + 1), dtype=flux.dtype)
             .at[quadrant.reshape(-1), row.reshape(-1)]
             .add(spread.reshape(-1))
         )
@@ -368,7 +456,32 @@ class SceneRenderer(eqx.Module):
             ),
         )
 
-    def render_raster(self, scene: F64, x_lod: F64, y_lod: F64) -> ImageRead:
+    def render(self, flux, grid):
+        """Render the flux raster of a source grid, scaled by ``scale``.
+
+        Returns the finite image and the mask of cells that are readable: finite
+        coordinates, inside the domain, covered, with every tap stored. A lit
+        cell outside the mask adds nothing. A bounded policy never reads a PSF:
+        its image is exactly zero and its mask empty, so only an all-dark raster
+        is valid.
+
+        Args:
+            flux: Source flux [H, W] at the pixel centers of ``grid``.
+            grid: The source grid whose cell centers locate the sources.
+
+        Returns:
+            Tuple of the image (detector shape, in delivered units times
+            ``scale``) and the boolean readable-cell mask, shape (H, W).
+        """
+        x, y = raster_axes(grid)
+        flux = like(flux, self.reader._safe_query)
+        fold = self._fold_raster(flux, x, y)
+        image = self._image(fold.amplitudes) * self.scale
+        return image, fold.readable & (self.reader.policy.mode == "sampling")
+
+    def render_raster(
+        self, scene: RealArray, x_lod: RealArray, y_lod: RealArray
+    ) -> ImageRead:
         """Render a raster scene [H, W] whose pixel centers are x_lod [W], y_lod [H].
 
         Every raster pixel is a point source at its center with the pixel's
@@ -382,15 +495,51 @@ class SceneRenderer(eqx.Module):
         and not in a point read, depending on how the backend compiles each
         path; the image then differs by the bump's edge value, the size of a
         stencil switch.
+
+        Args:
+            scene: Raster of per-pixel source fluxes, shape (H, W).
+            x_lod: Pixel-center x coordinates, shape (W,), in lambda/D.
+            y_lod: Pixel-center y coordinates, shape (H,), in lambda/D.
+
+        Returns:
+            ImageRead with the rendered image in delivered units and the
+            acceptance diagnostics.
         """
-        _require_precision()
-        scene, x, y = jnp.asarray(scene), jnp.asarray(x_lod), jnp.asarray(y_lod)
+        fold = self._fold_raster(scene, x_lod, y_lod)
+        lit, finite, usable = fold.lit, fold.finite, fold.usable
+        sampling_ok = jnp.all(usable | ~lit)
+        accepted = sampling_ok & (self.reader.policy.mode == "sampling")
+        return self._finish(
+            fold.amplitudes,
+            accepted,
+            sampling_ok,
+            (
+                (jnp.any(lit & ~finite), Reason.NONFINITE_QUERY),
+                (jnp.any(lit & finite & ~fold.member), Reason.OUTSIDE_DOMAIN),
+                (
+                    jnp.any(lit & finite & ~fold.covered)
+                    | jnp.any(lit & finite & fold.covered & fold.member & ~fold.stored),
+                    Reason.INCOMPLETE_STENCIL,
+                ),
+            ),
+        )
+
+    def _fold_raster(self, scene, x_lod, y_lod):
+        """Fold a raster onto the node amplitudes and flag each cell's readability.
+
+        A cell is readable when its coordinates are finite, inside the domain,
+        covered and every tap lands on a stored node. Every readable, finite
+        cell in a sampling policy contributes its linear flux response.
+        """
+        ref = self.reader._safe_query
+        xp = array_namespace(x_lod, y_lod)
+        scene, x, y = like(scene, ref), xp.asarray(x_lod), xp.asarray(y_lod)
         if scene.ndim != 2:
             raise ValueError("Raster scenes require two axes")
         height, width = scene.shape
-        check_array(scene, (height, width), (jnp.float64,))
-        check_array(x, (width,), (jnp.float64,))
-        check_array(y, (height,), (jnp.float64,))
+        check_array(scene, (height, width), FLOAT_DTYPES)
+        if x.shape != (width,) or y.shape != (height,):
+            raise ValueError("Raster axes must match the scene width and height")
         reader, rows = self.reader, self.table.shape[0]
         span_y, span_x = self.lookup.shape
         self._scratch(
@@ -399,62 +548,72 @@ class SceneRenderer(eqx.Module):
             + 16 * (span_y + 1) * (span_x + 1)
             + 8 * self._groups * rows
         )
-        clean_x, finite_x, covered_x = self._axis_ok(x, 0)
-        clean_y, finite_y, covered_y = self._axis_ok(y, 1)
-        member = jax.vmap(
-            lambda v: jax.vmap(lambda u: reader.domain.contains(jnp.stack([u, v])))(
-                clean_x
-            )
-        )(clean_y)
+        centers = xp.stack(xp.meshgrid(x, y, indexing="xy"), axis=-1)
+        member = reader.domain.contains(centers)
+        stencil_x = self._axis_stencil(x, 0)
+        stencil_y = self._axis_stencil(y, 1)
+        finite_x, covered_x = stencil_x[2:]
+        finite_y, covered_y = stencil_y[2:]
         finite = jnp.isfinite(scene) & finite_y[:, None] & finite_x[None, :]
         covered = covered_y[:, None] & covered_x[None, :]
         lit = scene != 0
-        usable = finite & member & covered
-        amount = jnp.where(usable & lit, scene, 0.0)
-        safe = reader._safe_query
-        spreading = []
-        for axis, (clean, ok, span) in enumerate(
-            (
-                (clean_x, finite_x & covered_x, span_x),
-                (clean_y, finite_y & covered_y, span_y),
-            )
+        spreading, columns = [], []
+        for axis, ((node, weight, _, _), span) in enumerate(
+            ((stencil_x, span_x), (stencil_y, span_y))
         ):
-            values = jnp.where(ok, clean, safe[axis])
-            stencil = jax.vmap(lambda v, a=axis: reader.stencil(safe.at[a].set(v)))(
-                values
-            )
-            node, weight = stencil.nodes, stencil.weights
-            index = node[:, axis, :] - self._corner_xy[axis]
+            index = node - self._corner_xy[axis]
             column = jnp.where((index >= 0) & (index < span), index, span)
-            matrix = jnp.zeros((values.shape[0], span + 1))
-            matrix = matrix.at[jnp.arange(values.shape[0])[:, None], column].add(
-                weight[:, axis, :]
-            )
+            matrix = jnp.zeros((node.shape[0], span + 1), dtype=weight.dtype)
+            matrix = matrix.at[jnp.arange(node.shape[0])[:, None], column].add(weight)
             spreading.append(matrix)
+            columns.append((column, weight != 0))
+        # A cell is stored when every tap it weights is a stored node.
+        present = jnp.pad(self.lookup < rows, ((0, 1), (0, 1)))
+        (col_x, used_x), (col_y, used_y) = columns
+        stored = jnp.ones((height, width), dtype=jnp.bool_)
+        for ty in range(col_y.shape[1]):
+            for tx in range(col_x.shape[1]):
+                weighted = used_y[:, ty, None] & used_x[None, :, tx]
+                node_ok = present[col_y[:, ty, None], col_x[None, :, tx]]
+                stored = stored & (~weighted | node_ok)
+        readable = finite_y[:, None] & finite_x[None, :] & member & covered & stored
+        usable = finite & member & covered & stored
+        sampling = reader.policy.mode == "sampling"
+        amount = jnp.where(usable & sampling, scene, like(0, scene))
         across, down = spreading
         folded = down.T @ amount @ across
-        # Flux that lands on a node outside the table marks an unreadable pixel.
-        mass = down.T @ jnp.abs(amount) @ across
-        present = jnp.pad(self.lookup < rows, ((0, 1), (0, 1)))
-        stored = ~jnp.any((mass > 0) & ~present)
-        sampling_ok = jnp.all(usable | ~lit) & stored
-        accepted = sampling_ok & (reader.policy.mode == "sampling")
         index_y, index_x = self.nodes[:, 0], self.nodes[:, 1]
         quadrant = self._quadrant(
             index_x + self._corner_xy[0], index_y + self._corner_xy[1]
         )
         amplitudes = (
-            jnp.zeros((self._groups, rows))
+            jnp.zeros((self._groups, rows), dtype=scene.dtype)
             .at[quadrant, self.lookup[index_y, index_x]]
             .add(folded[index_y, index_x])
         )
-        return self._finish(
-            amplitudes,
-            accepted,
-            sampling_ok,
-            (
-                (jnp.any(lit & ~finite), Reason.NONFINITE_QUERY),
-                (jnp.any(lit & finite & ~member), Reason.OUTSIDE_DOMAIN),
-                (jnp.any(lit & finite & ~covered) | ~stored, Reason.INCOMPLETE_STENCIL),
-            ),
-        )
+        return _Fold(amplitudes, lit, finite, usable, readable, member, covered, stored)
+
+
+class _Fold(NamedTuple):
+    """Node amplitudes of a raster fold and the per-cell flags that gate it.
+
+    Attributes:
+        amplitudes: Folded node amplitudes, one row per sign group.
+        lit: Cells with nonzero flux.
+        finite: Cells with finite coordinates.
+        usable: Cells that are finite, in the domain, covered and stored.
+        readable: Cells with finite coordinates that are also in the domain,
+            covered and stored.
+        member: Cells inside the permission domain.
+        covered: Cells whose stencil is covered.
+        stored: Cells whose taps all land on stored nodes.
+    """
+
+    amplitudes: jax.Array
+    lit: jax.Array
+    finite: jax.Array
+    usable: jax.Array
+    readable: jax.Array
+    member: jax.Array
+    covered: jax.Array
+    stored: jax.Array
