@@ -71,12 +71,11 @@ unqualified.
 
 ## Later (aspirational): error certificates and field tables
 
-- **Error certificates.** Version 0.1 reports every error bound as unknown
-  and refuses every bounded request. A certificate replaces "unknown" with
+- **Error certificates.** Version 0.1 reports every error bound as unknown.
+  A certificate replaces "unknown" with
   an audited bound that holds under stated conditions (the declared premises):
   a ledger, meaning a list of every error term (truncation, storage precision,
-  propagation convergence, symmetry), each with its evidence. Bounded reads then return an image with a stated maximum error,
-  or refuse.
+  propagation convergence, symmetry), each with its evidence. Reads then return an image with a stated maximum error.
 - **Complex field tables.** Storing the complex focal-plane field instead of
   intensity allows coherent sums, wavefront-error derivatives and a linked
   stellar wavefront layer. Fields carry a phase convention (a gauge, the

@@ -11,7 +11,7 @@ from conftest import analytic, delivery, make_reader
 from hwoutils.numerics import eps, roundoff
 
 import sinchole as sc
-from sinchole.evidence import BoundKind, Reason, Status
+from sinchole.evidence import Reason, Status
 from sinchole.geometry import origin_xy, source_grid, spacing_xy
 from sinchole.kernel import stencil
 from sinchole.reader import read_batch, require_read
@@ -43,9 +43,6 @@ def test_off_node_analytic_and_scale(full_reader):
     np.testing.assert_allclose(image.intensity, expected, atol=3e-7 + rounding, rtol=0)
     assert image.accepted and image.status == Status.SAMPLING_ADMITTED
     assert image.reason_bits == Reason.BOUND_UNKNOWN
-    assert not image.bound_available and image.bound_kind == BoundKind.UNKNOWN
-    assert math.isinf(float(image.abs_error_bound))
-    assert not bool(image.ledger.applicable[-1])
     scaled = eqx.tree_at(
         lambda r: r.grid.intensity, full_reader, full_reader.grid.intensity * 7
     )
@@ -129,8 +126,6 @@ def test_folded_full_and_modes(full_reader, quadrant_reader, queries):
             np.testing.assert_array_equal(
                 folded.intensity[index], full.intensity[index]
             )
-    assert folded.ledger.term_ids == full.ledger.term_ids
-    assert bool(jnp.all(folded.ledger.applicable[:, -1]))
 
 
 def test_stencils_crossing_one_or_no_axes():
@@ -202,7 +197,6 @@ def test_mixed_batch_and_empty(full_reader):
         full_reader, jnp.empty((0, 2)), jnp.empty(0, dtype=jnp.int32)
     )
     assert all(leaf.shape[0] == 0 for leaf in jax.tree_util.tree_leaves(empty))
-    assert empty.ledger.term_ids == result.ledger.term_ids
     require_read(empty)
 
 
@@ -211,18 +205,6 @@ def test_prepared_query_requires_matching_geometry(full_reader, quadrant_reader)
     query = full_reader.prepare(jnp.array([0.125, 0.0]))
     with pytest.raises(ValueError, match="geometry"):
         quadrant_reader.read_prepared(query, jnp.int32(0))
-
-
-def test_bounded_refuses_sampling_remains_ok(full_reader):
-    """Fails if empirical or unknown errors can issue a bounded image."""
-    bounded = eqx.tree_at(
-        lambda r: r.policy, full_reader, sc.ReadPolicy("bounded", jnp.array(1.0))
-    )
-    result = compiled_read(bounded, jnp.array([0.1, 0.2]), jnp.int32(0))
-    assert result.sampling_ok and not result.accepted
-    assert result.status == Status.REFUSED
-    assert result.reason_bits == Reason.BOUND_UNKNOWN
-    assert bool(jnp.all(jnp.isnan(result.intensity)))
 
 
 def test_dynamic_arrays_do_not_recompile(full_reader):

@@ -201,8 +201,7 @@ def build(profile, kind):
     """Admit the toy delivery for a profile and time the reader's construction."""
     start = time.perf_counter()
     grid = sc.admit_grid(**delivery, profile=profile).require()
-    reader = kind(grid, delivery["domain"], profile, sc.ReadPolicy(), tiling,
-                  delivery["memory"])
+    reader = kind(grid, delivery["domain"], profile, tiling, delivery["memory"])
     return reader, time.perf_counter() - start
 
 
@@ -215,16 +214,17 @@ for taps in (7, 8):
     rows.append((f"Prefiltered, {taps} taps", load,
                  steady(batch, readers[taps], positions, product) / 64))
 
-renderer = sc.SceneRenderer(readers[7], 0, positions)
-render = eqx.filter_jit(lambda r, q, f: r.render_points(q, f).intensity)
-scene_time = steady(render, renderer, positions, jnp.ones(64))
+x = y = jnp.linspace(-4.3, 4.6, 8)
+renderer = sc.SceneRenderer.from_raster(readers[7], 0, x, y)
+render = eqx.filter_jit(lambda r, f, x, y: r.render_raster(f, x, y).intensity)
+scene_time = steady(render, renderer, jnp.ones((8, 8)), x, y)
 table = "| Profile | Admission and load | Steady read, batch of 64 | Raw / this |\n|---|---|---|---|\n"
 table += "\n".join(
     f"| {name} | {load:.1f} s | {1e3 * read:.2f} ms per read | {rows[0][2] / read:.0f} |"
     for name, load, read in rows
 )
 display(Markdown(
-    table + f"\n\nRendering the 64 positions as one scene with 7 taps took "
+    table + f"\n\nRendering 64 positions as one scene with 7 taps took "
     f"{1e3 * scene_time:.2f} ms, against {1e3 * 64 * rows[1][2]:.1f} ms for the 64 "
     f"separate reads, over {renderer.nodes.shape[0]} touched nodes."
 ))

@@ -249,7 +249,6 @@ def test_checkset_is_empirical(full_delivery):
         admission.require(),
         data["domain"],
         sc.KernelProfile(),
-        sc.ReadPolicy(),
         sc.Tiling(),
         data["memory"],
     )
@@ -265,7 +264,6 @@ def test_checkset_is_empirical(full_delivery):
         result.empirical_max_abs, jnp.full(2, admission.receipt.empirical_max_abs)
     )
     assert bool(jnp.all((result.reason_bits & Reason.EMPIRICAL_ONLY) != 0))
-    assert bool(jnp.all(jnp.isinf(result.abs_error_bound)))
 
 
 @pytest.mark.parametrize(

@@ -171,8 +171,7 @@ raises an exception with the reasons for refusal.
 ## What does one read return?
 
 An `Interpolator` binds the admitted grid to a permission region, the kernel
-profile, a `ReadPolicy` (which says whether a read must carry a certified
-error bound), a `Tiling` (how many detector pixels one read handles at a
+profile, a `Tiling` (how many detector pixels one read handles at a
 time, which sets its scratch memory) and a memory budget (the byte ceilings
 that reads and admission may not exceed).
 
@@ -185,23 +184,19 @@ reader = sc.Interpolator(
     admission.require(),
     delivery["domain"],
     sc.KernelProfile(),
-    sc.ReadPolicy(),
     sc.Tiling(pixel_tile=1024),
     delivery["memory"],
 )
 result = reader.read(jnp.array([4.0, 0.3]), jnp.int32(0))
 print("accepted:", bool(result.accepted), " shape:", result.intensity.shape)
-print("error bound:", float(result.abs_error_bound))
 print("reasons:", sc.reason_names(int(result.reason_bits)))
 ```
 
 The call `reader.read(position, product)` takes a source position and a
 product index, the place of the wavelength plane in the delivery's list of
 products, so index 0 is the first and here the only one. The read returns the
-image together with its status. The default policy is sampling mode: a read
-returns its image whenever the grid was admitted and the position is
-permitted. It attaches no error bound, so the bound prints as `inf`, which
-means unknown and not large.
+image together with its status. A read returns its image whenever the grid was
+admitted and the position is permitted. It attaches no error bound.
 
 One reason bit appears even on this accepted read. `BOUND_UNKNOWN` is set on
 every read in version 0.1, accepted or not, because no certified bound exists

@@ -201,7 +201,6 @@ def main(root, out_dir):
         admission.require(),
         arguments["domain"],
         sc.KernelProfile(),
-        sc.ReadPolicy(),
         sc.Tiling(pixel_tile=2048),
         arguments["memory"],
     )

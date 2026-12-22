@@ -1,22 +1,10 @@
-"""Admission records, explicit refusal reasons, and unknown error evidence."""
+"""Admission records and explicit refusal reasons."""
 
 from dataclasses import dataclass
 from enum import IntEnum, IntFlag
 from typing import TYPE_CHECKING
 
-import equinox as eqx
-import jax.numpy as jnp
 from hwoutils.memory import MemoryLimit as _SizeLimit
-
-from sinchole._types import (
-    FLOAT_DTYPES,
-    I32,
-    Boolean,
-    RealArray,
-    check_array,
-    check_static,
-)
-from sinchole.domain import Domain
 
 if TYPE_CHECKING:
     import sinchole.grid
@@ -41,12 +29,10 @@ class Reason(IntFlag):
         INCOMPLETE_STENCIL: A kernel stencil would leave the stored table.
         OUTSIDE_DOMAIN: Query lies outside the permitted domain.
         SYMMETRY_UNSUPPORTED: Declared symmetry is not supported.
-        PRECISION_UNAVAILABLE: Reserved for existing receipts.
         MEMORY_LIMIT: Static allocation plan exceeds the memory budget.
         NONFINITE_QUERY: Query coordinate is not finite.
         PRODUCT_UNAVAILABLE: Requested product is not available.
         BOUND_UNKNOWN: No error bound is known.
-        TOLERANCE_EXCEEDED: Error exceeds the requested tolerance.
         FALLBACK_USED: A fallback evaluation path was used.
         EMPIRICAL_ONLY: Evidence is empirical rather than a bound.
         SYMMETRY_CHECK_FAILED: A symmetry check did not pass.
@@ -69,12 +55,10 @@ class Reason(IntFlag):
     INCOMPLETE_STENCIL = 1 << 12
     OUTSIDE_DOMAIN = 1 << 13
     SYMMETRY_UNSUPPORTED = 1 << 14
-    PRECISION_UNAVAILABLE = 1 << 15
     MEMORY_LIMIT = 1 << 16
     NONFINITE_QUERY = 1 << 17
     PRODUCT_UNAVAILABLE = 1 << 18
     BOUND_UNKNOWN = 1 << 19
-    TOLERANCE_EXCEEDED = 1 << 20
     FALLBACK_USED = 1 << 22
     EMPIRICAL_ONLY = 1 << 23
     SYMMETRY_CHECK_FAILED = 1 << 24
@@ -94,16 +78,6 @@ class Status(IntEnum):
     REFUSED = 0
     SAMPLING_ADMITTED = 1
     FALLBACK = 3
-
-
-class BoundKind(IntEnum):
-    """Bound targets, not an ordering of evidence strength.
-
-    Attributes:
-        UNKNOWN: No bound target is known.
-    """
-
-    UNKNOWN = 0
 
 
 def reason_names(bits):
@@ -251,23 +225,6 @@ class MemoryLimit(AdmissionRefused, _SizeLimit):
     """
 
 
-class PlanRefused(ValueError):
-    """No prefiltered tap count meets a request; carries the plan and reasons."""
-
-    def __init__(self, plan):
-        """Attach the refused plan, its reason mask and the candidates tried.
-
-        Args:
-            plan: Refused plan object, with reason_bits and candidates fields.
-        """
-        self.plan = plan
-        self.reason_bits = int(plan.reason_bits)
-        self.candidates = tuple(plan.candidates)
-        super().__init__(
-            f"{', '.join(reason_names(plan.reason_bits))}: tried {self.candidates}"
-        )
-
-
 class ReadRefused(ValueError):
     """Eager read failure containing flattened query indices and diagnostics."""
 
@@ -285,99 +242,4 @@ class ReadRefused(ValueError):
         super().__init__(
             f"Refused queries {self.indices}: statuses={self.statuses}, "
             f"reasons={tuple(reason_names(r) for r in reasons)}"
-        )
-
-
-class EvidenceBinding(eqx.Module):
-    """Internal identity and domain binding for an error evaluator.
-
-    Attributes:
-        receipt_id: Identifier of the admission receipt.
-        target_id: Identifier of the error target.
-        metric_id: Identifier of the error metric.
-        profile_id: Identifier of the kernel profile.
-        domain: Permission domain the evaluator is bound to.
-    """
-
-    receipt_id: str = eqx.field(static=True)
-    target_id: str = eqx.field(static=True)
-    metric_id: str = eqx.field(static=True)
-    profile_id: str = eqx.field(static=True)
-    domain: Domain
-
-
-class Ledger(eqx.Module):
-    """Fixed error rows in absolute delivered max-pixel intensity units.
-
-    Attributes:
-        bound: Error bound per term, shape (n_terms,), in delivered max-pixel
-            intensity units.
-        evidence: Evidence code per term, shape (n_terms,); every term is
-            unknown (0) in the current error model.
-        applicable: Whether each term applies, shape (n_terms,).
-        term_ids: Names of the terms, length n_terms.
-        target_id: Identifier of the error target.
-        metric_id: Identifier of the error metric.
-        profile_id: Identifier of the kernel profile.
-        bound_kind: BoundKind of the whole ledger, scalar.
-    """
-
-    bound: RealArray
-    evidence: I32
-    applicable: Boolean
-    term_ids: tuple[str, ...] = eqx.field(static=True)
-    target_id: str = eqx.field(static=True)
-    metric_id: str = eqx.field(static=True)
-    profile_id: str = eqx.field(static=True)
-    bound_kind: I32
-
-    def __check_init__(self):
-        """Validate the declared structure before numerical use."""
-        check_static(self)
-        size = len(self.term_ids)
-        check_array(self.bound, (size,), FLOAT_DTYPES)
-        check_array(self.evidence, (size,), (jnp.int32,))
-        check_array(self.applicable, (size,), (jnp.bool_,))
-        check_array(self.bound_kind, (), (jnp.int32,))
-
-
-class UnknownErrorModel(eqx.Module):
-    """All applicable error terms remain unknown, including checked symmetry.
-
-    Attributes:
-        binding: Identity and domain binding of the model.
-    """
-
-    binding: EvidenceBinding
-
-    def evaluate(
-        self, reference: RealArray, *, grid: "sinchole.grid.SampledGrid"
-    ) -> Ledger:
-        """Use the reader dtype and omit the symmetry term on signed grids."""
-        terms = (
-            "source_window",
-            "node_production",
-            "storage",
-            "coordinates",
-            "weights",
-            "accumulation",
-            "normalization",
-            "symmetry",
-        )
-        applicable = (
-            jnp.ones(8, dtype=jnp.bool_).at[-1].set(grid.reflection.kind != "none")
-        )
-        return Ledger(
-            jnp.where(
-                applicable,
-                jnp.full((), jnp.inf, reference.dtype),
-                jnp.zeros((), reference.dtype),
-            ),
-            jnp.zeros(8, dtype=jnp.int32),
-            applicable,
-            terms,
-            self.binding.target_id,
-            self.binding.metric_id,
-            self.binding.profile_id,
-            jnp.asarray(BoundKind.UNKNOWN, dtype=jnp.int32),
         )

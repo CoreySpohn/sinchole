@@ -20,7 +20,7 @@ from reference_reader import (
 import sinchole as sc
 from sinchole import prefilter
 from sinchole.domain import coverage
-from sinchole.evidence import BoundKind, Reason, Status
+from sinchole.evidence import Reason, Status
 from sinchole.geometry import origin_xy, source_grid
 from sinchole.grid import CheckSet
 from sinchole.kernel import PrefilteredKernelProfile, read_stencil
@@ -301,10 +301,6 @@ def test_reads_track_band_limited_truth(full, quadrant):
         )
         assert whole.status == Status.SAMPLING_ADMITTED
         assert whole.reason_bits == Reason.BOUND_UNKNOWN
-        assert not whole.bound_available and math.isinf(float(whole.abs_error_bound))
-        assert int(whole.bound_kind) == BoundKind.UNKNOWN
-        assert not np.any(np.asarray(whole.ledger.evidence))
-        assert bool(folded.ledger.applicable[-1])
     # The kernel is approximate: errors sit near the design figure, not at zero.
     assert worst >= 0.02 * allowance
 
@@ -334,7 +330,7 @@ def test_receipt_records_the_kernel_design(full):
 def test_profiles_do_not_mix(full):
     """Fails if a grid admitted under one profile is read with another."""
     data, grid = full["data"], full["reader"].grid
-    arguments = (sc.ReadPolicy(), sc.Tiling(), data["memory"])
+    arguments = (sc.Tiling(), data["memory"])
     with pytest.raises(ValueError, match="different kernel profile"):
         Interpolator(grid, data["domain"], sc.KernelProfile(), *arguments)
     with pytest.raises(ValueError, match="different kernel profile"):
@@ -393,7 +389,7 @@ def test_table_edge_reads_and_halo_refusal(quadrant_table):
         )
     for value in outside:
         result = reader.read(jnp.array([0.11, value]), jnp.int32(0))
-        assert not bool(result.accepted) and not bool(result.sampling_ok)
+        assert not bool(result.accepted)
         assert int(result.reason_bits) & Reason.INCOMPLETE_STENCIL
         assert bool(jnp.all(jnp.isnan(result.intensity)))
 
@@ -419,8 +415,8 @@ def test_minimum_table_size(half, quadrant_table, admitted):
         assert admission.reason_bits == Reason.INCOMPLETE_STENCIL
 
 
-def test_margin_memory_and_policy(full):
-    """Fails if the 0.64 margin, byte budgets or bounded policy slip."""
+def test_margin_and_memory(full):
+    """Fails if the 0.64 margin or the byte budgets slip."""
     truth, _ = tone_truth((4, 4))
     coarse = delivery(half=20, shape=(4, 4), spacing=0.33, truth=truth)
     coarse["memory"] = BUDGET
@@ -437,12 +433,6 @@ def test_margin_memory_and_policy(full):
     # The coefficients replace the samples: one resident table.
     assert estimate["resident"] == full["reader"].coefficients.nbytes
     assert full["reader"].grid.stored == "prefiltered_coefficients"
-    bounded = eqx.tree_at(
-        lambda r: r.policy, full["reader"], sc.ReadPolicy("bounded", jnp.array(1.0))
-    )
-    result = bounded.read(jnp.array([0.1, 0.2]), jnp.int32(0))
-    assert not bool(result.accepted) and bool(result.sampling_ok)
-    assert int(result.status) == Status.REFUSED
 
 
 @pytest.mark.parametrize("delivered", [np.float64, np.float32])
@@ -546,7 +536,6 @@ def test_batch_checks_and_node_reads(full):
         admission.require(),
         data["domain"],
         profile,
-        sc.ReadPolicy(),
         sc.Tiling(),
         data["memory"],
     )
@@ -654,16 +643,13 @@ def test_coefficient_grid_is_not_read_as_samples(full):
     assert grid.stored == "prefiltered_coefficients"
     profile = PrefilteredKernelProfile()
     with pytest.raises(ValueError, match="samples"):
-        PrefilteredReader(
-            grid, data["domain"], profile, sc.ReadPolicy(), sc.Tiling(), data["memory"]
-        )
+        PrefilteredReader(grid, data["domain"], profile, sc.Tiling(), data["memory"])
     raw = dataclasses.replace(grid, profile_id="")
     with pytest.raises(ValueError, match="samples"):
         Interpolator(
             raw,
             data["domain"],
             sc.KernelProfile(),
-            sc.ReadPolicy(),
             sc.Tiling(),
             data["memory"],
         )

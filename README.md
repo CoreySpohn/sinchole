@@ -91,13 +91,11 @@ reader = sc.Interpolator(
     admission.require(),
     domain,
     sc.KernelProfile(),
-    sc.ReadPolicy(),
     sc.Tiling(pixel_tile=4),
     memory,
 )
 result = sc.require_read(reader.read(jnp.array([0.13, -0.21]), jnp.int32(0)))
 assert bool(result.accepted)
-assert not bool(result.bound_available)
 ```
 
 `Admission.require()` raises `AdmissionRefused` on rejection, with the receipt
@@ -208,9 +206,7 @@ along both source axes into coefficient images (admission builds them too,
 but only to evaluate an independent `CheckSet`). A read then sums `taps` by
 `taps` coefficient images with Kaiser-Bessel bump weights: 49 images for 7
 taps where the raw profile sums 1024. The delivery always holds raw samples;
-the tap count (5 to 10) is a load-time choice. `plan_prefilter(*, declared_lattice, products, reflection,
-domain, max_tone_error)` returns the fewest taps whose design tone error meets
-the request, or refuses.
+the tap count (5 to 10) is a load-time choice.
 
 The profile requires sampling ratios of at most 0.64 (0.76 for the raw
 profile), every tap at least 6 stored nodes inside each table end, and at
@@ -219,17 +215,15 @@ quadrants).
 `Receipt.kernel_design` records the tap count, filter half-width, halo, design
 band, bump shape, sampled worst tone errors and sample gain (the largest
 absolute weight sum a read puts on the samples of one axis). Those figures are
-sampled maxima for the kernel, not error bounds: reads keep an unknown bound
-and bounded-policy reads still refuse. The bump is cut at a small nonzero
+sampled maxima for the kernel, not error bounds: no read has one. The bump is cut at a small nonzero
 value, so a read steps by about `1/I0(beta)` of the local scale (about 1e-6
 for 7 taps) where its stencil moves by one node. The reader keeps the
 coefficients in place of the samples (its `grid.stored` is
 `"prefiltered_coefficients"`), so resident memory stays at one table.
 
 `SceneRenderer(reader, product_index, source_xy_lod, margin_nodes=1,
-accumulate=None)` renders many sources as one contraction over the
-coefficient images they touch, with `render_points(source_xy_lod, flux)` and
-`render_raster(scene, x_lod, y_lod)`. On a mirror-symmetric grid it holds one
+accumulate=None)` renders a raster of sources as one contraction over the
+coefficient images they touch, with `render_raster(scene, x_lod, y_lod)`. On a mirror-symmetric grid it holds one
 quarter of the touched images and flips four partial images. With x64 enabled,
 the default contraction uses binary64 for either storage dtype. The result
 equals the flux-weighted sum of single reads to binary64 rounding.

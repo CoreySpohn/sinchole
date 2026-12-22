@@ -135,7 +135,7 @@ def test_reads_match_direct_vortex_propagation():
             memory=memory,
         ).require()
         reader = sc.PrefilteredReader(
-            grid, domain, profile, sc.ReadPolicy(), sc.Tiling(query_chunk=4), memory
+            grid, domain, profile, sc.Tiling(query_chunk=4), memory
         )
         reads = sc.require_read(
             sc.read_batch(reader, queries, jnp.zeros(8, dtype=jnp.int32))

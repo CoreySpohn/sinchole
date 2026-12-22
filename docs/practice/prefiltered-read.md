@@ -74,9 +74,8 @@ where the image varies fastest with source position.
 
 ## Which tap count meets a tolerance?
 
-The tap count is a setting of the load, not of the file. `plan_prefilter`
-picks it from the delivery's metadata alone: it tries 5 to 10 taps in order
-and returns the first whose **tone error** is at or below the request.
+The tap count is a setting of the load, not of the file. What it costs in
+accuracy, the **tone error**, follows from the delivery's metadata alone.
 
 The tone error is the largest error of the read on a cosine of unit amplitude
 inside the band, searched over a grid of frequencies and query positions and
@@ -93,33 +92,25 @@ import jax.numpy as jnp
 jax.config.update("jax_enable_x64", True)
 
 import sinchole as sc
+from sinchole.prefilter import design_grid, design_record
 import toy_coronagraph as tc
 
 toy = tc.ToyCoronagraph()
 delivery = tc.quadrant_delivery(toy, spacing=0.32, nodes=31)
-metadata = {
-    name: delivery[name]
-    for name in ("declared_lattice", "products", "reflection", "domain")
-}
-plan = sc.plan_prefilter(**metadata, max_tone_error=5e-5)
-print("planned:", plan.planned, " taps:", plan.profile.taps)
-for taps, error in plan.candidates:
-    print(f"  {taps} taps: tone error {error:.1e}")
+for taps in range(5, 11):
+    designs = design_grid(
+        sc.PrefilteredKernelProfile(taps=taps),
+        delivery["products"],
+        delivery["declared_lattice"],
+        True,  # the stored nodes are one reflected quadrant
+        delivery["domain"],
+    )
+    error = dict(design_record(designs))["tone_error_two_axis"]
+    print(f"{taps} taps: tone error {error:.1e}")
 ```
 
-In this list each extra tap buys a factor of six to eight. The planner stopped at
-the first count that met $5\times10^{-5}$. A request that 10 taps cannot meet
-is refused with a reason and with the list of what was tried:
-
-```{code-cell} python
-strict = sc.plan_prefilter(**metadata, max_tone_error=1e-8)
-print("planned:", strict.planned, sc.reason_names(strict.reason_bits))
-print("best tried:", f"{strict.candidates[-1][0]} taps, {strict.candidates[-1][1]:.1e}")
-```
-
-`plan.require()` returns the profile, or raises `PlanRefused` carrying the
-plan. A profile can also be built directly, `sc.PrefilteredKernelProfile(taps=7)`,
-which is the default.
+Each extra tap buys a factor of six to eight. The default is
+`sc.PrefilteredKernelProfile(taps=7)`, which this page uses.
 
 ## Does admission accept the grid for this profile?
 
@@ -139,7 +130,7 @@ grid and checks everything the raw profile checks, with three differences.
   on the profile.
 
 ```{code-cell} python
-profile = plan.require()
+profile = sc.PrefilteredKernelProfile(taps=7)
 admission = sc.admit_grid(**delivery, profile=profile)
 print("admitted:", admission.admitted, sc.reason_names(admission.reason_bits))
 for name, value in admission.receipt.kernel_design:
@@ -149,7 +140,7 @@ for name, value in admission.receipt.kernel_design:
 The receipt's `kernel_design` is the record of the filter that was built:
 tap count, filter half-width in nodes, halo, the design band on each axis in
 cycles per node, the bump shape, and the tone errors. `tone_error_two_axis`
-is the figure the planner compared with the request. The interior figures
+is the figure listed above. The interior figures
 apply to reads far from the table's ends; the larger figures include reads
 near an end, where the filter is one-sided. `sample_gain` is the largest sum
 of the absolute weights that a read puts on the delivered samples along one
@@ -169,21 +160,18 @@ reader = sc.PrefilteredReader(
     admission.require(),
     delivery["domain"],
     profile,
-    sc.ReadPolicy(),
     sc.Tiling(pixel_tile=1024),
     delivery["memory"],
 )
 query = jnp.array([4.0, 0.3])
 result = reader.read(query, jnp.int32(0))
 print("accepted:", bool(result.accepted), " shape:", result.intensity.shape)
-print("error bound:", float(result.abs_error_bound))
 print("reasons:", sc.reason_names(int(result.reason_bits)))
 ```
 
 The result has the meaning it has for the raw read. The image is returned
-because the grid was admitted and the position is served, the bound is
-unknown, and `BOUND_UNKNOWN` is set. A policy that demands a bound refuses,
-as it does for the raw profile. `read_batch`, `require_read`,
+because the grid was admitted and the position is served, and `BOUND_UNKNOWN`
+is set. `read_batch`, `require_read`,
 `eqx.filter_jit` and `jax.vmap` work unchanged.
 
 ## How far are the reads from direct propagation?
@@ -218,7 +206,7 @@ print(f"worst error / local peak over 40 reads: {max(errors):.1e}")
 ```{code-cell} python
 :tags: [remove-cell]
 put("p_worst", sci(max(errors)))
-put("p_tone", sci(plan.tone_error_two_axis))
+put("p_tone", sci(dict(reader.design)["tone_error_two_axis"]))
 put("p_taps", f"{profile.taps}")
 ```
 
@@ -283,10 +271,13 @@ then follows the number of nodes the scene touches, not the number of sources.
 cover where the sources can be.
 
 ```{code-cell} python
-flux = jnp.asarray(rng.uniform(0.5, 2.0, 40))
-renderer = sc.SceneRenderer(reader, 0, positions)
-scene = renderer.render_points(positions, flux)
-summed = jnp.einsum("q,qrc->rc", flux, batch.intensity)
+x, y = jnp.linspace(-4.3, 4.6, 8), jnp.linspace(-3.7, 4.1, 5)
+flux = jnp.asarray(rng.uniform(0.5, 2.0, (5, 8)))
+renderer = sc.SceneRenderer.from_raster(reader, 0, x, y)
+scene = renderer.render_raster(flux, x, y)
+centers = jnp.stack(jnp.meshgrid(x, y), axis=-1).reshape(-1, 2)
+reads = sc.read_batch(reader, centers, jnp.zeros(40, dtype=jnp.int32)).intensity
+summed = jnp.einsum("q,qrc->rc", flux.ravel(), reads)
 print("accepted:", bool(scene.accepted), " nodes:", renderer.nodes.shape[0])
 print(f"largest difference from the summed reads: "
       f"{float(jnp.max(jnp.abs(scene.intensity - summed))):.1e}")
@@ -297,22 +288,20 @@ single read, it sums in float64 whatever the dtype of the samples, unless it
 is built with `accumulate="storage"`, which contracts a float32 table in
 float32 at about twice the speed.
 
-- `render_points(source_xy_lod, flux)` takes positions `[Q, 2]` and fluxes
-  `[Q]`. Positions may move by `margin_nodes` node spacings (default 1) from
-  those given at construction before the render refuses, which gives a fit
-  room to move its sources. A source with zero flux is padding and is ignored.
 - `render_raster(scene, x_lod, y_lod)` takes a scene image on a separable
-  raster of source positions.
-- Both return an `ImageRead` in delivered units per unit flux. The whole image
-  is refused if any contributing source cannot be read. The error bound is
-  unknown, as for a single read.
+  raster of source positions. A pixel with zero flux is padding and is ignored.
+  Built with `sc.SceneRenderer(reader, 0, centers, margin_nodes=n)`, the raster
+  may move by `n` node spacings before the render refuses.
+- It returns an `ImageRead` in delivered units per unit flux. The whole image
+  is refused if any lit pixel cannot be read. The error bound is unknown, as
+  for a single read.
 
 ## What did this page establish?
 
 - A read from 49 coefficient images reproduced direct propagation of the toy
   to {glue}`p_worst` of the local peak at worst over 40 positions.
-- The tap count is chosen at load, by `plan_prefilter` from a requested tone
-  error or directly, and the receipt records the design that was built.
+- The tap count is chosen at load, and the receipt records the design that was
+  built.
 - The grid must be sampled at $\rho\le0.64$, and reads within 6 nodes plus
   half a stencil of a table end are refused.
 - The evidence a read carries is unchanged: sampling admitted, bound unknown.

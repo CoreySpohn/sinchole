@@ -7,7 +7,7 @@ from matplotlib.collections import LineCollection
 from matplotlib.colors import to_rgba
 from matplotlib.lines import Line2D
 
-from sinchole.kernel import KernelProfile, weights
+from sinchole.kernel import weights
 from sinchole.viz import _require
 from sinchole.viz._common import (
     single_ax,
@@ -16,11 +16,10 @@ from sinchole.viz._common import (
 )
 
 
-def plot_kernel(profile=None, *, ax=None, show_ideal=True, line_kw=None):
+def plot_kernel(*, ax=None, show_ideal=True, line_kw=None):
     """Compare the fixed Kaiser-sinc kernel with its ideal sinc reference.
 
     Args:
-        profile: Optional default KernelProfile, validated but otherwise ignored.
         ax: Single axes; None creates a figure with constrained layout.
         show_ideal: Whether to draw the ideal sinc as scenery.
         line_kw: Overrides for the kernel's Line2D.
@@ -31,7 +30,6 @@ def plot_kernel(profile=None, *, ax=None, show_ideal=True, line_kw=None):
         The kernel is fixed, so the result has no ``update``.
 
     Raises:
-        TypeError: The profile is not a KernelProfile.
         ValueError: The axes shape is invalid.
 
     Example::
@@ -40,9 +38,6 @@ def plot_kernel(profile=None, *, ax=None, show_ideal=True, line_kw=None):
         result = plot_kernel()
     """
     ep = _require.eyepiece()
-    if profile is not None:
-        if not isinstance(profile, KernelProfile):
-            raise TypeError("profile must be a KernelProfile or None")
     offsets = np.linspace(-17.0, 17.0, 2001)
     values = np.asarray(weights(jnp.asarray(offsets)))
     ax = single_ax(ax)

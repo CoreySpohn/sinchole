@@ -103,7 +103,6 @@ def make_reader(grid, arguments):
         grid,
         arguments["domain"],
         sc.KernelProfile(),
-        sc.ReadPolicy(),
         sc.Tiling(pixel_tile=2048),
         memory,
     )
