@@ -14,8 +14,6 @@ from sinchole.geometry import origin_xy, spacing_xy
 from sinchole.kernel import read_stencil
 from sinchole.reader import read_batch
 
-pytestmark = pytest.mark.float64_only(reason="Trace float32 models with x64 available")
-
 
 @pytest.fixture(scope="module", params=["raw", "prefiltered"])
 def sinc_reader(request):
