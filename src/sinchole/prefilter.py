@@ -246,6 +246,7 @@ class AxisDesign:
     mirrored: np.ndarray | None
 
 
+@lru_cache(maxsize=32)
 def design_axis(taps, filter_half_width, band, size, reflected, cells=None):
     """Design the bump shape and every filter one source axis needs.
 
@@ -268,12 +269,6 @@ def design_axis(taps, filter_half_width, band, size, reflected, cells=None):
         only stored nodes; across a mirror axis the filter runs over reflected
         samples and needs no edge treatment.
     """
-    return _design_axis(taps, filter_half_width, band, size, reflected, cells)
-
-
-@lru_cache(maxsize=32)
-def _design_axis(taps, filter_half_width, band, size, reflected, cells):
-    """Uncached body of ``design_axis``; arguments are hashable host values."""
     require_range("The design band", band, 0.0, 0.5, open_low=True, open_high=True)
     trials = []
     for factor in _BETA_FACTORS:

@@ -9,7 +9,6 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
-from hwoutils.leaves import require_range
 from hwoutils.precision import float_dtype, like
 
 from sinchole._types import (
@@ -22,16 +21,7 @@ from sinchole._types import (
     check_static,
 )
 from sinchole.domain import Domain, covered_start, in_supported_range, safe_query
-from sinchole.evidence import (
-    BoundKind,
-    EvidenceBinding,
-    Ledger,
-    MemoryLimit,
-    ReadRefused,
-    Reason,
-    Status,
-    UnknownErrorModel,
-)
+from sinchole.evidence import MemoryLimit, ReadRefused, Reason, Status
 from sinchole.geometry import array_namespace, origin_xy, spacing_xy
 from sinchole.grid import SampledGrid
 from sinchole.kernel import (
@@ -49,31 +39,6 @@ from sinchole.prefilter import (
     design_grid,
     design_record,
 )
-
-
-class ReadPolicy(eqx.Module):
-    """Sampling permits unknown errors; bounded always refuses in this version.
-
-    Attributes:
-        mode: Policy mode, "sampling" or "bounded".
-        max_abs_error: Largest accepted absolute error, in delivered sample
-            units, as a host float. Must be infinite for "sampling" and
-            finite and nonnegative for "bounded". Defaults to infinity.
-    """
-
-    mode: str = eqx.field(static=True, default="sampling")
-    max_abs_error: float = eqx.field(static=True, default=math.inf, converter=float)
-
-    def __check_init__(self):
-        """Validate the declared structure before numerical use."""
-        check_static(self)
-        budget = float(self.max_abs_error)
-        if self.mode not in ("sampling", "bounded"):
-            raise ValueError("Policy must be sampling or bounded")
-        if self.mode == "sampling" and budget != math.inf:
-            raise ValueError("Sampling policy requires an infinite budget")
-        if self.mode == "bounded":
-            require_range("Bounded policy budget", budget, 0.0)
 
 
 class Tiling(eqx.Module):
@@ -260,34 +225,26 @@ def estimate_memory(
 
 
 class ImageRead(eqx.Module):
-    """Image and numerical diagnostics; bounds use delivered sample units.
+    """Image and numerical diagnostics.
+
+    No error bound exists for any read: ``reason_bits`` always holds
+    ``Reason.BOUND_UNKNOWN``.
 
     Attributes:
         intensity: Working-precision image, shape (rows, columns), in delivered sample
             units. NaN where the read was refused.
-        accepted: Whether the read was accepted, a scalar.
-        sampling_ok: Whether the query passed every sampling check, a scalar.
+        accepted: Whether the query passed every sampling check, a scalar.
         status: Int32 scalar status code from ``Status``.
         reason_bits: Uint32 scalar bit mask of ``Reason`` flags.
-        bound_available: Whether an error bound is available, a scalar.
-        bound_kind: Int32 scalar kind code from ``BoundKind``.
-        abs_error_bound: Working-precision scalar absolute error bound, in delivered
-            sample units; infinity when unknown.
         empirical_max_abs: Scalar empirical maximum absolute error of
             the grid checks, in delivered sample units.
-        ledger: Per-source evidence ledger of the read.
     """
 
     intensity: RealArray
     accepted: Boolean
-    sampling_ok: Boolean
     status: I32
     reason_bits: U32
-    bound_available: Boolean
-    bound_kind: I32
-    abs_error_bound: RealArray
     empirical_max_abs: RealArray
-    ledger: Ledger
 
     def __check_init__(self):
         """Validate the declared structure before numerical use."""
@@ -295,17 +252,14 @@ class ImageRead(eqx.Module):
         if self.intensity.ndim != 2:
             raise ValueError("Scalar read images require two detector axes")
         check_array(self.intensity, self.intensity.shape, FLOAT_DTYPES)
-        for value in (self.accepted, self.sampling_ok, self.bound_available):
-            check_array(value, (), (jnp.bool_,))
-        for value in (self.status, self.bound_kind):
-            check_array(value, (), (jnp.int32,))
+        check_array(self.accepted, (), (jnp.bool_,))
+        check_array(self.status, (), (jnp.int32,))
         check_array(self.reason_bits, (), (jnp.uint32,))
-        for value in (self.abs_error_bound, self.empirical_max_abs):
-            check_array(value, (), FLOAT_DTYPES)
+        check_array(self.empirical_max_abs, (), FLOAT_DTYPES)
 
 
-def _bind_evidence(grid, domain, profile):
-    """Return a verified covered point and the unknown-error model of a reader."""
+def _covered_point(grid, domain, profile):
+    """Return a verified covered point of a reader, on the host and as an array."""
     # PyTree updates can replace metadata without running its converters.
     grid.products.__check_init__()
     if not in_supported_range(domain):
@@ -313,21 +267,7 @@ def _bind_evidence(grid, domain, profile):
     point = safe_query(domain, grid.source, grid.reflection.kind != "none", profile)
     if point is None:
         raise ValueError("Domain has no covered query")
-    storage_dtype = jnp.result_type(grid.intensity)
-    compute_dtype = float_dtype()
-    binding = EvidenceBinding(
-        grid.receipt_id,
-        grid.products.identity,
-        "absolute_max_pixel_delivered",
-        f"{profile.identity}:storage-{storage_dtype}:compute-{compute_dtype}:"
-        f"jax-{jax.__version__}:{jax.default_backend()}:delivered",
-        domain,
-    )
-    return (
-        tuple(map(float, point)),
-        jnp.asarray(point, dtype=compute_dtype),
-        UnknownErrorModel(binding),
-    )
+    return tuple(map(float, point)), jnp.asarray(point, dtype=float_dtype())
 
 
 class PreparedQuery(eqx.Module):
@@ -342,18 +282,16 @@ class PreparedQuery(eqx.Module):
 
 
 class AbstractGridReader(eqx.Module):
-    """Shared refusal and evidence logic of readers over one admitted grid.
+    """Shared refusal logic of readers over one admitted grid.
 
     A concrete reader supplies ``_image``, the contraction of its own table at a
-    prevalidated query. Status, reasons and the all-unknown ledger are the same
-    for every profile: no profile turns a delivered grid into a bounded read.
+    prevalidated query. Status and reasons are the same for every profile: no
+    profile gives a read an error bound.
 
     Attributes:
         grid: The admitted sampled grid the reader reads.
         domain: Region of source positions the reader accepts.
         profile: Kernel profile that selects taps and weights.
-        policy: Read policy.
-        errors: Unknown-error model that builds the evidence ledger.
         tiling: Query chunk and pixel tile sizes.
         memory: Byte ceilings the reader checks its estimates against.
     """
@@ -363,8 +301,6 @@ class AbstractGridReader(eqx.Module):
     grid: eqx.AbstractVar[SampledGrid]
     domain: eqx.AbstractVar[Domain]
     profile: eqx.AbstractVar[AbstractKernelProfile]
-    policy: eqx.AbstractVar[ReadPolicy]
-    errors: eqx.AbstractVar[UnknownErrorModel]
     tiling: eqx.AbstractVar[Tiling]
     memory: eqx.AbstractVar[MemoryBudget]
     _safe_query: eqx.AbstractVar[RealArray]
@@ -524,8 +460,7 @@ class AbstractGridReader(eqx.Module):
         """Return one image; invalid runtime values refuse only their own lane.
 
         Coordinates and weights use the reader precision. Exact quotient floors
-        determine every tap, including zero-weight endpoints. Bounded policy leaves
-        sampling_ok independent of its unknown-bound refusal.
+        determine every tap, including zero-weight endpoints.
 
         Args:
             source_xy_lod: Source position (x, y), shape (2,), in
@@ -546,45 +481,35 @@ class AbstractGridReader(eqx.Module):
         product = jnp.asarray(product)
         check_array(product, (), (jnp.int32,))
         self.memory.check(self.memory_estimate(1))
-        sampling_ok, reason = self._query_status(query, product)
+        accepted, reason = self._query_status(query, product)
         temporary_product = jnp.where(
             (product >= 0) & (product < self.products.wavelength_nm.size), product, 0
         )
-        accepted = sampling_ok & (self.policy.mode == "sampling")
         if self.grid._has_checks:
             reason = reason | jnp.uint32(Reason.EMPIRICAL_ONLY)
         safe_phase, safe_start = self._safe_lattice()
         phase = jnp.where(accepted, query.phase, safe_phase)
         start = jnp.where(accepted, query.start, safe_start)
         image = self._image(self._stencil_at(phase, start), temporary_product)
-        # Unknown-error ledger terms are independent of the source position.
-        ledger = self.errors.evaluate(self._safe_query, grid=self.grid)
         return ImageRead(
             jnp.where(accepted, image, like(jnp.nan, image)),
             accepted,
-            sampling_ok,
             jnp.asarray(
                 jnp.where(accepted, Status.SAMPLING_ADMITTED, Status.REFUSED),
                 dtype=jnp.int32,
             ),
             reason,
-            jnp.asarray(False),
-            jnp.asarray(BoundKind.UNKNOWN, dtype=jnp.int32),
-            like(jnp.inf, image),
             like(self.grid._empirical_max_abs, image),
-            ledger,
         )
 
 
 class Interpolator(AbstractGridReader):
-    """Resident raw Kaiser-sinc reader with internally bound unknown evidence.
+    """Resident raw Kaiser-sinc reader.
 
     Attributes:
         grid: The admitted sampled grid the reader reads.
         domain: Region of source positions the reader accepts.
         profile: The raw kernel profile.
-        policy: Read policy.
-        errors: Unknown-error model that builds the evidence ledger.
         tiling: Query chunk and pixel tile sizes.
         memory: Byte ceilings the reader checks its estimates against.
     """
@@ -592,21 +517,18 @@ class Interpolator(AbstractGridReader):
     grid: SampledGrid
     domain: Domain
     profile: KernelProfile
-    policy: ReadPolicy
-    errors: UnknownErrorModel
     tiling: Tiling
     memory: MemoryBudget
     _safe_query: RealArray
     _safe_position: tuple = eqx.field(static=True)
 
-    def __init__(self, grid, domain, profile, policy, tiling, memory):
+    def __init__(self, grid, domain, profile, tiling, memory):
         """Bind an admitted grid and a nonempty covered domain on the host.
 
         Args:
             grid: The admitted sampled grid to read.
             domain: Region of source positions the reader accepts.
             profile: Kernel profile of the grid.
-            policy: Read policy.
             tiling: Query chunk and pixel tile sizes.
             memory: Byte ceilings the reader checks its estimates against.
 
@@ -619,10 +541,8 @@ class Interpolator(AbstractGridReader):
         if grid.profile_id not in ("", profile.identity):
             raise ValueError("Grid was admitted under a different kernel profile")
         self.grid, self.domain, self.profile = grid, domain, profile
-        self.policy, self.tiling, self.memory = policy, tiling, memory
-        self._safe_position, self._safe_query, self.errors = _bind_evidence(
-            grid, domain, profile
-        )
+        self.tiling, self.memory = tiling, memory
+        self._safe_position, self._safe_query = _covered_point(grid, domain, profile)
 
     def __check_init__(self):
         """Validate the declared structure before numerical use."""
@@ -702,8 +622,6 @@ class PrefilteredReader(AbstractGridReader):
             ``intensity``.
         domain: Region of source positions the reader accepts.
         profile: The prefiltered kernel profile.
-        policy: Read policy.
-        errors: Unknown-error model that builds the evidence ledger.
         tiling: Query chunk and pixel tile sizes.
         memory: Byte ceilings the reader checks its estimates against.
         design: Ordered (key, value) pairs describing the kernel design on the
@@ -713,8 +631,6 @@ class PrefilteredReader(AbstractGridReader):
     grid: SampledGrid
     domain: Domain
     profile: PrefilteredKernelProfile
-    policy: ReadPolicy
-    errors: UnknownErrorModel
     tiling: Tiling
     memory: MemoryBudget
     _safe_query: RealArray
@@ -723,14 +639,13 @@ class PrefilteredReader(AbstractGridReader):
     _beta_xy: RealArray
     _scale_xy: RealArray
 
-    def __init__(self, grid, domain, profile, policy, tiling, memory):
+    def __init__(self, grid, domain, profile, tiling, memory):
         """Bind an admitted grid and build its coefficient table on the host.
 
         Args:
             grid: The admitted sampled grid to read.
             domain: Region of source positions the reader accepts.
             profile: Kernel profile of the grid.
-            policy: Read policy.
             tiling: Query chunk and pixel tile sizes.
             memory: Byte ceilings the reader checks its estimates against.
 
@@ -745,10 +660,8 @@ class PrefilteredReader(AbstractGridReader):
         if grid.stored != "samples":
             raise ValueError("PrefilteredReader builds from samples, not coefficients")
         self.grid, self.domain, self.profile = grid, domain, profile
-        self.policy, self.tiling, self.memory = policy, tiling, memory
-        self._safe_position, self._safe_query, self.errors = _bind_evidence(
-            grid, domain, profile
-        )
+        self.tiling, self.memory = tiling, memory
+        self._safe_position, self._safe_query = _covered_point(grid, domain, profile)
         memory.check(self.memory_estimate(1))
         designs = design_grid(
             profile,
@@ -882,7 +795,7 @@ def require_read(result: ImageRead) -> ImageRead:
     return result
 
 
-def make_reader(grid, domain, *, profile, policy=None, tiling=None, memory):
+def make_reader(grid, domain, *, profile, tiling=None, memory):
     """Construct the reader for the profile selected when the grid was admitted.
 
     Args:
@@ -890,7 +803,6 @@ def make_reader(grid, domain, *, profile, policy=None, tiling=None, memory):
         domain: Region of source positions the reader accepts.
         profile: Kernel profile; a prefiltered profile selects the prefiltered
             reader, any other the raw interpolator.
-        policy: Read policy. None means the default ``ReadPolicy``.
         tiling: Query chunk and pixel tile sizes. None means the default
             ``Tiling``.
         memory: Byte ceilings the reader checks its estimates against.
@@ -911,7 +823,6 @@ def make_reader(grid, domain, *, profile, policy=None, tiling=None, memory):
         grid,
         domain,
         profile,
-        ReadPolicy() if policy is None else policy,
         Tiling() if tiling is None else tiling,
         memory,
     )

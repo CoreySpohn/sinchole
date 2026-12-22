@@ -11,7 +11,7 @@ from hwoutils.precision import like, require_float64
 
 from sinchole._types import FLOAT_DTYPES, I32, RealArray, check_array, check_static
 from sinchole.domain import covered_start
-from sinchole.evidence import BoundKind, MemoryLimit, Reason, Status
+from sinchole.evidence import MemoryLimit, Reason, Status
 from sinchole.geometry import array_namespace, raster_axes
 from sinchole.reader import ImageRead, PrefilteredReader
 
@@ -75,7 +75,7 @@ class SceneRenderer(AbstractSceneOperator):
     zero-flux entries are padding and may hold any position.
 
     Attributes:
-        reader: Prefiltered reader whose policy, domain and coverage apply.
+        reader: Prefiltered reader whose domain and coverage apply.
         table: Coefficient images of the stored touched nodes, shape
             (rows, pixels), in the storage dtype and unflipped.
         lookup: Row of ``table`` for each signed touched node, shape
@@ -110,7 +110,7 @@ class SceneRenderer(AbstractSceneOperator):
         """Gather the coefficient images that reads near the given positions touch.
 
         Args:
-            reader: A PrefilteredReader; its policy, domain and coverage apply.
+            reader: A PrefilteredReader; its domain and coverage apply.
             product_index: Python int, the one product this renderer serves.
             source_xy_lod: Host float64 positions [Q, 2] whose stencils define the
                 touched nodes: the sources themselves, or the centers of the
@@ -206,7 +206,7 @@ class SceneRenderer(AbstractSceneOperator):
         supported, one covered stencil suffices to represent the all-dark image.
 
         Args:
-            reader: A PrefilteredReader; its policy, domain and coverage apply.
+            reader: A PrefilteredReader; its domain and coverage apply.
             product_index: Python int, the one product this renderer serves.
             x_lod: Raster pixel-center x coordinates, shape (W,), in lambda/D.
             y_lod: Raster pixel-center y coordinates, shape (H,), in lambda/D.
@@ -350,110 +350,21 @@ class SceneRenderer(AbstractSceneOperator):
             )
         return image
 
-    def _finish(self, amplitudes, accepted, sampling_ok, failures):
+    def _finish(self, amplitudes, accepted, failures):
         """Contract node amplitudes with the table and attach read diagnostics."""
-        reader = self.reader
         image = self._image(amplitudes)
         reason = jnp.asarray(Reason.BOUND_UNKNOWN, dtype=jnp.uint32)
         for failed, bit in failures:
             reason = reason | jnp.where(failed, jnp.uint32(bit), jnp.uint32(0))
-        ledger = reader.errors.evaluate(reader._safe_query, grid=reader.grid)
         return ImageRead(
             jnp.where(accepted, image, like(jnp.nan, image)),
             accepted,
-            sampling_ok,
             jnp.asarray(
                 jnp.where(accepted, Status.SAMPLING_ADMITTED, Status.REFUSED),
                 dtype=jnp.int32,
             ),
             reason,
-            jnp.asarray(False),
-            jnp.asarray(BoundKind.UNKNOWN, dtype=jnp.int32),
-            like(jnp.inf, image),
             like(jnp.nan, image),
-            ledger,
-        )
-
-    def render_points(self, source_xy_lod: RealArray, flux: RealArray) -> ImageRead:
-        """Render point sources [Q, 2] with fluxes [Q] as one image.
-
-        The image is the sum over sources of flux times that source's read, in
-        delivered units per unit flux. Node amplitudes are folded and contracted
-        with the coefficient images; with ``accumulate="float64"`` the image
-        equals the summed reads to binary64 rounding. The error bound
-        is unknown, as for a single read, and a point-read empirical check does
-        not transfer, so ``empirical_max_abs``
-        is NaN.
-
-        Any contributing source that is non-finite, outside the domain, not
-        covered or outside the touched nodes refuses the whole image. Reads
-        jump by the bump's edge value where a stencil switches cell, so
-        position gradients are piecewise.
-
-        Args:
-            source_xy_lod: Source coordinates, shape (Q, 2), in lambda/D.
-            flux: Source fluxes, shape (Q,), as a multiplier on the delivered
-                per-unit-flux read.
-
-        Returns:
-            ImageRead with the summed image in delivered units and the
-            acceptance diagnostics.
-        """
-        reader, taps = self.reader, self.reader.profile.taps
-        queries = reader.prepare(source_xy_lod)
-        flux = like(flux, reader._safe_query)
-        if queries.phase.ndim != 2:
-            raise ValueError("Scene coordinates require [source, 2]")
-        count = queries.phase.shape[0]
-        check_array(flux, (count,), FLOAT_DTYPES)
-        rows = self.table.shape[0]
-        groups = self._groups
-        self._scratch(count * taps * taps * 40 + groups * (rows + 1) * 8)
-        finite = queries.finite & jnp.isfinite(flux)
-        member, covered = queries.member, queries.covered
-        readable = finite & member & covered
-        safe_phase, safe_start = reader._safe_lattice()
-        stencil = jax.vmap(reader._stencil_at)(
-            jnp.where(readable[:, None], queries.phase, safe_phase),
-            jnp.where(readable[:, None], queries.start, safe_start),
-        )
-        node, weight = stencil.nodes, stencil.weights
-        index_x = node[:, 0, None, :] - self._corner_xy[0]
-        index_y = node[:, 1, :, None] - self._corner_xy[1]
-        span_y, span_x = self.lookup.shape
-        inside = (
-            (index_x >= 0) & (index_x < span_x) & (index_y >= 0) & (index_y < span_y)
-        )
-        row = self.lookup[
-            jnp.clip(index_y, 0, span_y - 1), jnp.clip(index_x, 0, span_x - 1)
-        ]
-        row = jnp.where(inside, row, rows)
-        quadrant = self._quadrant(node[:, 0, None, :], node[:, 1, :, None])
-        stored = jnp.all(row < rows, axis=(1, 2))
-        contributing = flux != 0
-        usable = readable & stored
-        sampling_ok = jnp.all(usable | ~contributing)
-        accepted = sampling_ok & (reader.policy.mode == "sampling")
-        amount = jnp.where(usable, flux, like(0, flux))
-        spread = amount[:, None, None] * weight[:, 1, :, None] * weight[:, 0, None, :]
-        amplitudes = (
-            jnp.zeros((groups, rows + 1), dtype=flux.dtype)
-            .at[quadrant.reshape(-1), row.reshape(-1)]
-            .add(spread.reshape(-1))
-        )
-        return self._finish(
-            amplitudes[:, :rows],
-            accepted,
-            sampling_ok,
-            (
-                (jnp.any(contributing & ~finite), Reason.NONFINITE_QUERY),
-                (jnp.any(contributing & finite & ~member), Reason.OUTSIDE_DOMAIN),
-                (
-                    # ``stored`` is meaningful only for a readable source.
-                    jnp.any(contributing & finite & (~covered | (readable & ~stored))),
-                    Reason.INCOMPLETE_STENCIL,
-                ),
-            ),
         )
 
     def render(self, flux, grid):
@@ -461,9 +372,7 @@ class SceneRenderer(AbstractSceneOperator):
 
         Returns the finite image and the mask of cells that are readable: finite
         coordinates, inside the domain, covered, with every tap stored. A lit
-        cell outside the mask adds nothing. A bounded policy never reads a PSF:
-        its image is exactly zero and its mask empty, so only an all-dark raster
-        is valid.
+        cell outside the mask adds nothing.
 
         Args:
             flux: Source flux [H, W] at the pixel centers of ``grid``.
@@ -477,7 +386,7 @@ class SceneRenderer(AbstractSceneOperator):
         flux = like(flux, self.reader._safe_query)
         fold = self._fold_raster(flux, x, y)
         image = self._image(fold.amplitudes) * self.scale
-        return image, fold.readable & (self.reader.policy.mode == "sampling")
+        return image, fold.readable
 
     def render_raster(
         self, scene: RealArray, x_lod: RealArray, y_lod: RealArray
@@ -485,9 +394,11 @@ class SceneRenderer(AbstractSceneOperator):
         """Render a raster scene [H, W] whose pixel centers are x_lod [W], y_lod [H].
 
         Every raster pixel is a point source at its center with the pixel's
-        value as flux, so the image equals ``render_points`` on the flattened
-        raster. The fold is separable: with spreading matrices W_y and W_x that
-        hold each center's tap weights, the node amplitudes are W_y^T S W_x.
+        value as flux, so the image equals the flux-weighted sum of the reads at
+        the centers. An empirical check of single reads does not transfer, so
+        ``empirical_max_abs`` is NaN. The fold is separable: with spreading
+        matrices W_y and W_x that hold each center's tap weights, the node
+        amplitudes are W_y^T S W_x.
 
         Any nonzero pixel that is non-finite, outside the domain, not covered
         or outside the touched nodes refuses the whole image. A center within
@@ -507,12 +418,9 @@ class SceneRenderer(AbstractSceneOperator):
         """
         fold = self._fold_raster(scene, x_lod, y_lod)
         lit, finite, usable = fold.lit, fold.finite, fold.usable
-        sampling_ok = jnp.all(usable | ~lit)
-        accepted = sampling_ok & (self.reader.policy.mode == "sampling")
         return self._finish(
             fold.amplitudes,
-            accepted,
-            sampling_ok,
+            jnp.all(usable | ~lit),
             (
                 (jnp.any(lit & ~finite), Reason.NONFINITE_QUERY),
                 (jnp.any(lit & finite & ~fold.member), Reason.OUTSIDE_DOMAIN),
@@ -529,7 +437,7 @@ class SceneRenderer(AbstractSceneOperator):
 
         A cell is readable when its coordinates are finite, inside the domain,
         covered and every tap lands on a stored node. Every readable, finite
-        cell in a sampling policy contributes its linear flux response.
+        cell contributes its linear flux response.
         """
         ref = self.reader._safe_query
         xp = array_namespace(x_lod, y_lod)
@@ -578,8 +486,7 @@ class SceneRenderer(AbstractSceneOperator):
                 stored = stored & (~weighted | node_ok)
         readable = finite_y[:, None] & finite_x[None, :] & member & covered & stored
         usable = finite & member & covered & stored
-        sampling = reader.policy.mode == "sampling"
-        amount = jnp.where(usable & sampling, scene, like(0, scene))
+        amount = jnp.where(usable, scene, like(0, scene))
         across, down = spreading
         folded = down.T @ amount @ across
         index_y, index_x = self.nodes[:, 0], self.nodes[:, 1]

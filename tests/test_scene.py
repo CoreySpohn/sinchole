@@ -15,7 +15,6 @@ from sinchole.evidence import Reason, Status
 from sinchole.geometry import origin_xy, source_grid, spacing_xy
 from sinchole.reader import Interpolator, read_batch
 
-render_points = eqx.filter_jit(lambda renderer, q, f: renderer.render_points(q, f))
 render_raster = eqx.filter_jit(
     lambda renderer, scene, x, y: renderer.render_raster(scene, x, y)
 )
@@ -27,15 +26,17 @@ def brute(reader, points, flux):
     return jnp.einsum("q,qrc->rc", flux, reads.intensity)
 
 
-def scene_points():
-    points = jax.random.uniform(jax.random.key(0), (9, 2), minval=-1.8, maxval=1.8)
-    # Sources on and beside both mirror axes use nodes of both signs.
-    points = points.at[0].set(jnp.array([0.0, 0.0])).at[1].set(jnp.array([0.05, -0.02]))
-    flux = jax.random.uniform(jax.random.key(1), (9,), minval=0.5, maxval=2.0)
-    return points, flux
+def scene_raster():
+    """Return x, y, flux and the centers of a raster that crosses both mirror axes."""
+    x, y = jnp.linspace(-0.9, 1.3, 6), jnp.linspace(-1.1, 0.66, 4)
+    # One column sits on an axis and one row beside the other.
+    x, y = x.at[2].set(0.0), y.at[2].set(-0.02)
+    flux = jax.random.uniform(jax.random.key(1), (4, 6), minval=0.5, maxval=2.0)
+    centers = jnp.stack(jnp.meshgrid(x, y), axis=-1).reshape(-1, 2)
+    return x, y, flux, centers
 
 
-@pytest.mark.medium(reason="compiles three scene paths with and without jit, 12 s")
+@pytest.mark.medium(reason="compiles two scene paths with and without jit, 8 s")
 def test_translated_host_scenes_keep_distinct_sources_and_flux_tangents(full_delivery):
     """Translation preserves the two source responses and their flux derivatives.
 
@@ -75,11 +76,9 @@ def test_translated_host_scenes_keep_distinct_sources_and_flux_tangents(full_del
     assert jnp.max(jnp.abs(expected)) > budget
     x, y = positions[:, 0], positions[:1, 1]
     raster = sc.SceneRenderer.from_raster(reader, 0, x, y)
-    points = sc.SceneRenderer(reader, 0, positions)
     raster_grid = source_grid(positions[0], (0.03125, 0.03125), (1, 2), lattice.frame)
     direction = jnp.array([1.0, -1.0])
     for render in (
-        lambda f: points.render_points(positions, f).intensity,
         lambda f: raster.render_raster(f[None, :], x, y).intensity,
         lambda f: raster.render(f[None, :], raster_grid)[0],
     ):
@@ -94,38 +93,9 @@ def case(request):
     return request.getfixturevalue(request.param)
 
 
-@pytest.mark.medium(reason="compiles the render and a batch read per table, 4 s")
-def test_points_equal_summed_reads(case):
-    """Fails if the fold drops, double counts or mis-flips a touched node.
-
-    The render regroups the same products the reads sum, so it agrees with the
-    flux-weighted sum of reads within 128 epsilon units of scene scale for
-    two tap contractions. Use full and reflected tables and cross both axes.
-    """
-    reader = case["reader"]
-    points, flux = scene_points()
-    renderer = sc.SceneRenderer(reader, 0, points)
-    result = render_points(renderer, points, flux)
-    expected = brute(reader, points, flux)
-    scale = case["norm"] * float(jnp.sum(flux))
-    np.testing.assert_allclose(
-        result.intensity,
-        expected,
-        rtol=0,
-        atol=float(roundoff(scale, n_ops=128, dtype=result.intensity.dtype)),
-    )
-    assert bool(result.accepted) and bool(result.sampling_ok)
-    assert int(result.status) == Status.SAMPLING_ADMITTED
-    assert int(result.reason_bits) == Reason.BOUND_UNKNOWN
-    assert not bool(result.bound_available)
-    assert np.isinf(float(result.abs_error_bound))
-    assert np.isnan(float(result.empirical_max_abs))
-    assert not np.any(np.asarray(result.ledger.evidence))
-
-
-@pytest.mark.medium(reason="compiles raster, point and batch paths per table, 4 s")
-def test_raster_equals_points_and_summed_reads(case):
-    """Fails if the separable raster fold swaps axes or loses a pixel.
+@pytest.mark.medium(reason="compiles the raster and batch paths per table, 4 s")
+def test_raster_equals_summed_reads(case):
+    """Fails if the raster fold swaps axes, or drops or mis-flips a touched node.
 
     The raster is not square and crosses both mirror axes; one pixel is dark.
     No center sits on a half cell, where the stencil choice can depend on how
@@ -133,38 +103,36 @@ def test_raster_equals_points_and_summed_reads(case):
     the two tap contractions and the alternative flux summation orders.
     """
     reader = case["reader"]
-    x, y = jnp.linspace(-0.9, 1.3, 6), jnp.linspace(-1.1, 0.66, 4)
-    scene = jax.random.uniform(jax.random.key(2), (4, 6), minval=0.1)
+    x, y, scene, centers = scene_raster()
     scene = scene.at[1, 2].set(0.0)
-    grid_x, grid_y = jnp.meshgrid(x, y)
-    centers = jnp.stack([grid_x.ravel(), grid_y.ravel()], axis=1)
     renderer = sc.SceneRenderer.from_raster(reader, 0, x, y)
-    raster = render_raster(renderer, scene, x, y)
-    points = renderer.render_points(centers, scene.ravel())
+    result = render_raster(renderer, scene, x, y)
     expected = brute(reader, centers, scene.ravel())
     scale = case["norm"] * float(jnp.sum(scene))
-    for result in (raster, points):
-        assert bool(result.accepted)
-        np.testing.assert_allclose(
-            result.intensity,
-            expected,
-            rtol=0,
-            atol=float(roundoff(scale, n_ops=128, dtype=result.intensity.dtype)),
-        )
+    np.testing.assert_allclose(
+        result.intensity,
+        expected,
+        rtol=0,
+        atol=float(roundoff(scale, n_ops=128, dtype=result.intensity.dtype)),
+    )
+    assert bool(result.accepted)
+    assert int(result.status) == Status.SAMPLING_ADMITTED
+    assert int(result.reason_bits) == Reason.BOUND_UNKNOWN
+    assert np.isnan(float(result.empirical_max_abs))
 
 
 @pytest.mark.medium(reason="eleven uncompiled renders on one table, 6 s")
 def test_refusals_padding_and_margin(tone_quadrant):
     """Fails if an unreadable source is dropped silently or padding refuses.
 
-    A contributing source outside the domain, off the touched nodes or
-    non-finite refuses the whole image; the same entries with zero flux are
-    padding. One node of margin lets positions move by a node spacing.
+    A lit pixel outside the domain, off the touched nodes or non-finite
+    refuses the whole image; the same entries with zero flux are padding. One
+    node of margin lets the raster move by a node spacing.
     """
     reader = tone_quadrant["reader"]
-    points, flux = scene_points()
-    renderer = sc.SceneRenderer(reader, 0, points)
-    tight = sc.SceneRenderer(reader, 0, points, margin_nodes=0)
+    x, y, flux, centers = scene_raster()
+    renderer = sc.SceneRenderer(reader, 0, centers)
+    tight = sc.SceneRenderer(reader, 0, centers, margin_nodes=0)
     assert tight.nodes.shape[0] < renderer.nodes.shape[0]
     # A signed node and its mirrors share one stored row.
     signed = np.asarray(renderer.nodes) + np.array(renderer._corner_xy[::-1])
@@ -172,30 +140,31 @@ def test_refusals_padding_and_margin(tone_quadrant):
     assert stored < renderer.nodes.shape[0]
     assert renderer.table.shape == (stored, 30)
     assert renderer.table.dtype == reader.coefficients.dtype
-    good = renderer.render_points(points, flux).intensity
+    good = renderer.render_raster(flux, x, y).intensity
     # (3.0, y) is covered by the table but outside the 2.0 box: one reason only.
-    outside = renderer.render_points(points.at[3, 0].set(3.0), flux)
+    outside = renderer.render_raster(flux, x.at[3].set(3.0), y)
     assert not bool(outside.accepted) and bool(jnp.all(jnp.isnan(outside.intensity)))
     assert int(outside.reason_bits) == (Reason.OUTSIDE_DOMAIN | Reason.BOUND_UNKNOWN)
     assert int(outside.status) == Status.REFUSED
-    broken = renderer.render_points(points.at[3, 1].set(jnp.nan), flux)
+    broken = renderer.render_raster(flux, x, y.at[3].set(jnp.nan))
     assert int(broken.reason_bits) & Reason.NONFINITE_QUERY
     for bad in (5.0, jnp.nan):
-        padded = renderer.render_points(points.at[3, 0].set(bad), flux.at[3].set(0.0))
-        without = renderer.render_points(points, flux.at[3].set(0.0))
+        dark = flux.at[:, 3].set(0.0)
+        padded = renderer.render_raster(dark, x.at[3].set(bad), y)
+        without = renderer.render_raster(dark, x, y)
         assert bool(padded.accepted)
         np.testing.assert_array_equal(padded.intensity, without.intensity)
     # A shift of one node spacing stays inside the margin; the tight set refuses.
     shift = jnp.array([0.3, -0.28])
-    moved = renderer.render_points(points * 0.8 + shift, flux)
+    moved = renderer.render_raster(flux, x * 0.8 + shift[0], y * 0.8 + shift[1])
     assert bool(moved.accepted)
     np.testing.assert_allclose(
         moved.intensity,
-        brute(reader, points * 0.8 + shift, flux),
+        brute(reader, centers * 0.8 + shift, flux.ravel()),
         rtol=0,
         atol=float(roundoff(jnp.max(good), n_ops=128)),
     )
-    far = tight.render_points(points * 0.8 + 3 * shift, flux)
+    far = tight.render_raster(flux, x * 0.8 + 3 * shift[0], y * 0.8 + 3 * shift[1])
     assert not bool(far.accepted)
     assert int(far.reason_bits) & Reason.INCOMPLETE_STENCIL
     # A raster moved by four node spacings stays inside the domain and the
@@ -220,11 +189,6 @@ def test_refusals_padding_and_margin(tone_quadrant):
     good = render_raster(mixed, padded, mixed_x, y)
     assert good.accepted and jnp.isfinite(good.intensity).all()
     assert not render_raster(mixed, padded.at[0, 1].set(1.0), mixed_x, y).accepted
-    bounded = eqx.tree_at(
-        lambda r: r.reader.policy, renderer, sc.ReadPolicy("bounded", jnp.array(1.0))
-    )
-    refused = bounded.render_points(points, flux)
-    assert not bool(refused.accepted) and bool(refused.sampling_ok)
 
 
 @pytest.mark.medium(reason="admits and builds a float32 table, 5 s")
@@ -242,34 +206,23 @@ def test_float32_storage_renders_like_summed_reads(tone_full):
         "mirror_checks": None,
     }
     reader, _ = make_prefiltered(single)
-    points, flux = scene_points()
-    renderer = sc.SceneRenderer(reader, 0, points)
+    x, y, flux, centers = scene_raster()
+    renderer = sc.SceneRenderer(reader, 0, centers, margin_nodes=0)
     assert renderer.table.dtype == jnp.float32
-    result = render_points(renderer, points, flux)
+    result = render_raster(renderer, flux, x, y)
     assert bool(result.accepted) and result.intensity.dtype == jnp.float64
-    scale = tone_full["norm"] * float(jnp.sum(flux))
     np.testing.assert_allclose(
-        result.intensity, brute(reader, points, flux), rtol=0, atol=1e-12 * scale
-    )
-    x, y = jnp.linspace(-0.9, 1.3, 6), jnp.linspace(-1.1, 0.66, 4)
-    scene = jax.random.uniform(jax.random.key(2), (4, 6), minval=0.1)
-    grid_x, grid_y = jnp.meshgrid(x, y)
-    centers = jnp.stack([grid_x.ravel(), grid_y.ravel()], axis=1)
-    raster = sc.SceneRenderer(reader, 0, centers, margin_nodes=0).render_raster(
-        scene, x, y
-    )
-    np.testing.assert_allclose(
-        raster.intensity,
-        brute(reader, centers, scene.ravel()),
+        result.intensity,
+        brute(reader, centers, flux.ravel()),
         rtol=0,
-        atol=1e-12 * tone_full["norm"] * float(jnp.sum(scene)),
+        atol=1e-12 * tone_full["norm"] * float(jnp.sum(flux)),
     )
 
 
 def test_construction_refusals(tone_full):
     """Fails if a renderer is built on unreadable positions or past a budget."""
     reader, data = tone_full["reader"], tone_full["data"]
-    points, _ = scene_points()
+    *_, points = scene_raster()
     with pytest.raises(ValueError, match="finite, permitted and covered"):
         sc.SceneRenderer(reader, 0, points.at[0, 0].set(9.0))
     with pytest.raises(ValueError, match="product_index"):
@@ -280,7 +233,6 @@ def test_construction_refusals(tone_full):
         sc.admit_grid(**data).require(),
         data["domain"],
         sc.KernelProfile(),
-        sc.ReadPolicy(),
         sc.Tiling(),
         data["memory"],
     )
@@ -306,27 +258,28 @@ def test_gradients_through_the_render(tone_quadrant):
     evaluated at a safe substitute position.
     """
     reader = tone_quadrant["reader"]
-    points = jnp.array([[0.0, -0.05], [0.71, -0.0], [-1.13, 0.9]])
-    flux = jnp.array([1.0, 0.6, 1.7])
-    renderer = sc.SceneRenderer(reader, 0, points)
+    x, y = jnp.array([0.0, 0.71, -1.13]), jnp.array([-0.05, -0.0])
+    flux = jnp.array([[1.0, 0.6, 1.7], [0.4, 1.2, 0.9]])
+    centers = jnp.stack(jnp.meshgrid(x, y), axis=-1).reshape(-1, 2)
+    renderer = sc.SceneRenderer(reader, 0, centers)
     weights = jax.random.uniform(jax.random.key(3), (6, 5))
 
     @eqx.filter_jit
-    def score(positions, amounts):
-        return jnp.sum(weights * renderer.render_points(positions, amounts).intensity)
+    def score(x, y, amounts):
+        return jnp.sum(weights * renderer.render_raster(amounts, x, y).intensity)
 
     # Balance rounding in the sum of 30 pixels against O(step**2) error.
     step, tol = 1e-6, 1e-5
     check_grads(
         score,
-        (points, flux),
+        (x, y, flux),
         order=1,
         modes=("fwd", "rev"),
         eps=step,
         rtol=tol,
         atol=tol,
     )
-    gradient = jax.grad(score, argnums=(0, 1))(points.at[0, 0].set(7.0), flux)
+    gradient = jax.grad(score, argnums=(0, 1, 2))(x.at[0].set(7.0), y, flux)
     for g in gradient:
         np.testing.assert_array_equal(g, 0.0)
 
@@ -344,31 +297,31 @@ def test_float32_table_accumulation(tone_quadrant, monkeypatch):
     narrow = {**data, "intensity_nodes": data["intensity_nodes"].astype(jnp.float32)}
     reader, _ = make_prefiltered(narrow)
     monkeypatch.setattr(scene_module, "CONTRACT_COLUMNS", 7)
-    points, flux = scene_points()
-    expected = brute(reader, points, flux)
+    x, y, flux, centers = scene_raster()
+    expected = brute(reader, centers, flux.ravel())
     scale = tone_quadrant["norm"] * float(jnp.sum(flux))
-    wide = sc.SceneRenderer(reader, 0, points)
+    wide = sc.SceneRenderer(reader, 0, centers)
     assert wide.table.dtype == jnp.float32
-    result = wide.render_points(points, flux)
+    result = wide.render_raster(flux, x, y)
     assert bool(result.accepted)
     np.testing.assert_allclose(result.intensity, expected, rtol=0, atol=1e-12 * scale)
-    storage = sc.SceneRenderer(reader, 0, points, accumulate="storage")
-    result = storage.render_points(points, flux)
+    storage = sc.SceneRenderer(reader, 0, centers, accumulate="storage")
+    result = storage.render_raster(flux, x, y)
     assert bool(result.accepted) and result.intensity.dtype == jnp.float64
     error = float(jnp.max(jnp.abs(result.intensity - expected))) / scale
     assert error <= 1e-6
     with pytest.raises(ValueError, match="accumulate"):
-        sc.SceneRenderer(reader, 0, points, accumulate="float32")
+        sc.SceneRenderer(reader, 0, centers, accumulate="float32")
 
 
 def test_explicit_float64_accumulation_matches_default(tone_full):
     """Both settings select the same float64 contraction, down to the last bit."""
-    points, flux = scene_points()
+    x, y, flux, centers = scene_raster()
     reader = tone_full["reader"]
-    result = sc.SceneRenderer(reader, 0, points).render_points(points, flux)
+    result = sc.SceneRenderer(reader, 0, centers).render_raster(flux, x, y)
     assert result.accepted and result.intensity.dtype == jnp.float64
-    explicit = sc.SceneRenderer(reader, 0, points, accumulate="float64").render_points(
-        points, flux
+    explicit = sc.SceneRenderer(reader, 0, centers, accumulate="float64").render_raster(
+        flux, x, y
     )
     assert explicit.accepted and explicit.intensity.dtype == jnp.float64
     np.testing.assert_array_equal(explicit.intensity, result.intensity)

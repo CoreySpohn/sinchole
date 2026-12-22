@@ -242,12 +242,10 @@ R = {
     "INCOMPLETE_STENCIL": ("both", "At a read, the query's 32 by 32 stencil runs off the stored nodes. At admission, the grid has fewer than 17 nodes per quadrant axis (32 per full-grid axis), or no served position has a complete stencil", "Read inside the served region, or deliver a larger rectangle"),
     "OUTSIDE_DOMAIN": ("read", "The query is outside the permission region", "Read inside the region"),
     "SYMMETRY_UNSUPPORTED": ("admission", "The symmetry declaration is incomplete or malformed (both axes, evidence, identifiers, tolerance no looser than 1e-6), or conflicts with the grid", "Complete the declaration"),
-    "PRECISION_UNAVAILABLE": ("reserved", "Required arithmetic precision is unavailable", "Use the required precision"),
     "MEMORY_LIMIT": ("admission", "An allocation estimate exceeds the `MemoryBudget`", "Raise the ceilings or tile reads more finely"),
     "NONFINITE_QUERY": ("read", "The query position is NaN or infinite", "Pass a finite position"),
     "PRODUCT_UNAVAILABLE": ("read", "The product index is not in the delivery", "Use an index the delivery has"),
-    "BOUND_UNKNOWN": ("read", "No error bound exists. Version 0.1 sets it on every read, accepted or not, and a bounded policy refuses because of it", "Nothing to fix in a sampling read; bounded reads need a future error model"),
-    "TOLERANCE_EXCEEDED": ("planning", "No tested tap count meets the requested tolerance", "Use finer sampling"),
+    "BOUND_UNKNOWN": ("read", "No error bound exists. Version 0.1 sets it on every read, accepted or not", "Nothing to fix"),
     "FALLBACK_USED": ("reserved", "Set by yippy when a read fell back to blend, never by sinchole", "Informational"),
     "EMPIRICAL_ONLY": ("read", "The only accuracy evidence is the finite set of empirical checks. Set whenever checks exist", "Informational"),
     "SYMMETRY_CHECK_FAILED": ("admission", "A mirror or axis residual exceeds its tolerance (at most $10^{-6}$) of the local peak", "The optics are not mirror symmetric at that level, so deliver a full signed grid"),
@@ -374,20 +372,17 @@ The function `sinchole.viz.plot_check_residuals` draws the evidence fields.
 
 ## Why does version 0.1 report every error bound as unknown?
 
-A read under the default `ReadPolicy` is a sampling read: it returns the
-image whenever the grid was admitted and the query is served, and reports
-`abs_error_bound = inf` and `bound_available = False`. That is not a claim
-that the error is large. It is a refusal to claim anything the library
-cannot support.
+A read returns the image whenever the grid was admitted and the query is
+served, and sets `BOUND_UNKNOWN`. That is not a claim that the error is
+large. It is a refusal to claim anything the library cannot support.
 
 The interior and mirror checks in the receipt are evidence
 about the delivered model at specific positions, and the comparisons on
 {doc}`first-read` and {doc}`../validation` show what that evidence looks
-like, but neither is a bound at other positions. A bounded `ReadPolicy`
-requires an error model that can certify every term of the error budget,
-which version 0.1 does not have, so every bounded request refuses with
-`BOUND_UNKNOWN`. The {doc}`../roadmap` describes the certificates that will
-change this.
+like, but neither is a bound at other positions. A bound requires an error
+model that can certify every term of the error budget, which version 0.1 does
+not have. The {doc}`../roadmap` describes the certificates that will change
+this.
 
 ## What did this page establish?
 

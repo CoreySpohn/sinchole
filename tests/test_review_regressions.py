@@ -358,7 +358,6 @@ def test_reader_constructor_enforces_domain_range(full_reader, shape, bounds, ra
             reader.grid,
             domain,
             reader.profile,
-            reader.policy,
             reader.tiling,
             reader.memory,
         )

@@ -212,7 +212,6 @@ def reader_for(delivery):
         grid,
         delivery["domain"],
         sc.KernelProfile(),
-        sc.ReadPolicy(),
         sc.Tiling(pixel_tile=1024),
         delivery["memory"],
     )

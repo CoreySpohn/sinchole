@@ -222,7 +222,6 @@ def make_prefiltered(data, taps=7, tiling=None):
         admission.require(),
         data["domain"],
         profile,
-        sc.ReadPolicy(),
         sc.Tiling(query_chunk=2) if tiling is None else tiling,
         data["memory"],
     )
@@ -236,7 +235,6 @@ def make_reader(data):
         grid,
         data["domain"],
         sc.KernelProfile(),
-        sc.ReadPolicy(),
         sc.Tiling(pixel_tile=13, query_chunk=2),
         data["memory"],
     )

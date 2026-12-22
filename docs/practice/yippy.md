@@ -269,9 +269,7 @@ Delivered independent checks that fall outside the narrower region are
 excluded, and the receipt lists them as excluded. A box such as
 $[-4, 4]^2$ would be a mistake for the starter: it lies outside the corner
 cell, so it would exclude every delivered check and serve nothing. Checks
-outside the delivery's own served region are a data error. A bounded
-`ReadPolicy` never falls back to blend: version 0.1 cannot issue bounds, so a
-bounded request refuses.
+outside the delivery's own served region are a data error.
 
 The cell checks the narrow box against two positions, both inside the served
 cell.

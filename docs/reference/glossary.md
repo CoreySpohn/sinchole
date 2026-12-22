@@ -336,8 +336,8 @@ tone error
   and query positions. The receipt records it; it is not an error bound.
 
 unknown bound
-: Version 0.1 reports every error bound as `+inf`. Reads in sampling mode
-  still return images, and bounded requests refuse.
+: Version 0.1 has no error bound for any read, and says so with
+  `BOUND_UNKNOWN`.
 
 weight
 : The multiplier $\operatorname{sinc}(t-n)$, or in sinchole the Kaiser-sinc

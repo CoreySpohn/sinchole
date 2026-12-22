@@ -220,7 +220,7 @@ the raw profile are these.
   to the storage dtype. The field is empty for the raw profile, whose receipt
   identities are unchanged.
 - **Evidence.** Unchanged: accepted reads are `SAMPLING_ADMITTED` with an
-  unknown bound, and a bounded policy refuses. Independent checks at
+  unknown bound. Independent checks at
   off-node positions are evaluated with prefiltered reads. Mirror checks
   compare stored samples, as for the raw profile, and do not use the profile.
 - **Readers.** `PrefilteredReader` requires a grid admitted with the same
@@ -228,13 +228,8 @@ the raw profile are these.
   Both require a grid that stores samples. A `PrefilteredReader` keeps its
   coefficients in place of the samples: its `grid.intensity` is the
   coefficient table and its `grid.stored` is `"prefiltered_coefficients"`.
-- **Planning.** `plan_prefilter(*, declared_lattice, products, reflection,
-  domain, max_tone_error)` returns the fewest taps whose
-  `tone_error_two_axis` is at or below the request and refuses with
-  `TOLERANCE_EXCEEDED` when 10 taps are not enough.
 - **Scenes.** `SceneRenderer(reader, product_index, source_xy_lod,
-  margin_nodes=1, accumulate="float64")` renders
-  `render_points(source_xy_lod, flux)` and `render_raster(scene, x_lod,
+  margin_nodes=1, accumulate="float64")` renders `render_raster(scene, x_lod,
   y_lod)` as one contraction over a node set fixed at construction. On a
   mirror-symmetric grid the table holds one image per stored node, a quarter
   of the touched signed nodes; amplitudes fold per sign quadrant and the four
