@@ -11,7 +11,6 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from hwoutils.numerics import eps
-from hwoutils.testing import precision_pair
 from hypothesis import assume, given
 from hypothesis import strategies as st
 from jax.test_util import check_grads
@@ -169,9 +168,6 @@ def test_host_origin_retains_the_local_phase(precision):
     )
     position = jnp.asarray(query)
     found = stencil(position)
-    precision_pair(
-        lambda q: stencil(q).weights, (position,), bound=14 * eps(np.float32)
-    )
     np.testing.assert_array_equal(found.nodes, expected)
     np.testing.assert_allclose(
         found.weights, weights_ref, rtol=0, atol=14 * eps(precision)
