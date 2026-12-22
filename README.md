@@ -96,10 +96,17 @@ assert not bool(result.bound_available)
 ```
 
 `Admission.require()` raises `AdmissionRefused` on rejection, with the receipt
-and accumulated reasons attached. `MemoryLimit` and `PrecisionUnavailable` are
-specialized admission exceptions. Compiled queries return per-query statuses
+and accumulated reasons attached. `MemoryLimit` also inherits from
+`hwoutils.memory.MemoryLimit`. Compiled queries return per-query statuses
 and NaN images on refusal; `require_read()` is an eager convenience that raises
 `ReadRefused` with refused indices, statuses and reasons.
+
+Use `MemoryBudget.for_table(resident_bytes, shape_yx)` for default ceilings
+and `budget.check(estimates)` for an explicit check. For integrations that
+map over queries, `reader.prepare(positions)` computes permission and local
+taps before the map. Pass one element to `reader.read_prepared(query, index)`
+on the same geometry. A change of lattice, domain, reflection, precision
+or kernel requires fresh preparation.
 
 `read_batch(reader, positions, product_indices)` accepts float64 `[Q,2]`
 positions and int32 `[Q]` product indices. It maps serial chunks and retains

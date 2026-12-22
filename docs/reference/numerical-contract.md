@@ -251,13 +251,32 @@ the raw profile are these.
 
 ## Precision
 
-Enable JAX 64-bit mode before creating arrays or readers. Samples stay in
-their delivered float32 or float64 storage, and gathered pixels, weights and
-contractions use float64. Without 64-bit mode, construction refuses with
-`PRECISION_UNAVAILABLE`. Adapters that converted float32 coordinates to
-float64 angular units pass `offset_original_dtype=jnp.float32`, and the
-four-ULP coordinate allowance then uses `nextafter` in that original dtype at
-the converted scale.
+Admission uses the original host coordinates in binary64. For Python and
+NumPy queries the reader checks permission, selects taps and subtracts the
+lattice origin before narrowing. Pass translated coordinates in this form
+when their separation is smaller than one binary32 spacing at the origin.
+JAX arrays, including arguments to `jit`, use the represented query for
+permission and tap selection. A binary64 query retains its full precision. Weights and contractions use
+the precision selected at reader construction.
+
+Product declarations keep wavelength, support extent, and photon conversion
+arrays in host float64 in both lanes. If a PyTree update replaces one of
+these arrays with a narrower floating dtype, raw and prefiltered reader
+construction raises `hwoutils.precision.PrecisionError` and names the field.
+An integer array, complex array, or non-array in one of these fields is a
+`TypeError`.
+
+The prefilter operates on the delivered samples in host binary64.
+Each coefficient chunk is checked before rounding once into storage.
+An overflow or an underflow to zero raises `ValueError` during
+construction. An explicit
+`accumulate="float64"` scene request requires a float64 reader and raises
+`hwoutils.PrecisionError` when unavailable. The default uses float64 with a
+float64 reader and storage precision with a float32 reader.
+
+Adapters that converted float32 coordinates to float64 angular units pass
+`offset_original_dtype=jnp.float32`. The four-ULP coordinate allowance then
+uses `nextafter` in that original dtype at the converted scale.
 
 ## Compilation, identity and provenance
 
