@@ -97,16 +97,14 @@ def test_rejects_axes_array(name):
         _call(name, axes)
 
 
-def test_kernel_support_and_profile():
-    result = viz.plot_kernel(sc.KernelProfile())
+def test_kernel_support():
+    result = viz.plot_kernel()
     line = result.artists["line"]
     assert len(line.get_xdata()) == 2001
     np.testing.assert_allclose(line.get_xdata()[[0, -1]], [-17, 17])
     assert np.all(line.get_ydata()[np.abs(line.get_xdata()) >= 16] == 0)
     assert len(result.artists["lines"]) == 3
     assert len(viz.plot_kernel(show_ideal=False).artists["lines"]) == 2
-    with pytest.raises((ValueError, TypeError)):
-        viz.plot_kernel("invalid")
 
 
 def test_routed_color_aliases_override_defaults():

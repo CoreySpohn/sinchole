@@ -31,7 +31,7 @@ from sinchole.admission import (
     valid_intensity,
 )
 from sinchole.domain import in_supported_range, safe_query
-from sinchole.evidence import Admission, Reason, Receipt
+from sinchole.evidence import Admission, MemoryLimit, Reason, Receipt
 from sinchole.geometry import origin_xy, spacing_xy
 from sinchole.kernel import KernelProfile, PrefilteredKernelProfile
 from sinchole.prefilter import design_grid, design_record, sampling_ratios
@@ -702,13 +702,7 @@ def admit_grid(
         Structural Python shape/dtype mistakes raise TypeError or ValueError.
     """
     # Local import breaks the intentional admission/reader construction cycle.
-    from sinchole.reader import (
-        Interpolator,
-        PrefilteredReader,
-        ReadPolicy,
-        Tiling,
-        estimate_memory,
-    )
+    from sinchole.reader import Tiling, estimate_memory, make_reader
 
     if not isinstance(provenance, tuple) or any(
         not isinstance(pair, tuple)
@@ -727,10 +721,9 @@ def admit_grid(
         admission=True,
         profile=profile,
     )
-    if any(
-        allocations[key] > getattr(memory, f"max_{key}_bytes")
-        for key in ("resident", "output", "scratch", "total")
-    ):
+    try:
+        memory.check(allocations)
+    except MemoryLimit:
         receipt = Receipt(
             allocation_estimate=tuple(allocations.items()), provenance=provenance
         )
@@ -798,19 +791,6 @@ def admit_grid(
         block = flat_nodes[start : start + 65536]
         if not valid_intensity(block):
             reasons |= Reason.DATA_INVALID
-    allocations = estimate_memory(
-        nodes.nbytes,
-        products.pixels.shape,
-        Tiling(),
-        1,
-        admission=True,
-        profile=profile,
-    )
-    if any(
-        allocations[key] > getattr(memory, f"max_{key}_bytes")
-        for key in ("resident", "output", "scratch", "total")
-    ):
-        reasons |= Reason.MEMORY_LIMIT
     if (
         geometry_valid
         and domain_valid
@@ -857,8 +837,7 @@ def admit_grid(
     )
     if reasons:
         return Admission(None, receipt, int(reasons))
-    prefiltered = isinstance(profile, PrefilteredKernelProfile)
-    if prefiltered:
+    if isinstance(profile, PrefilteredKernelProfile):
         designs = design_grid(profile, products, lattice, reflected, domain)
         receipt = replace(receipt, kernel_design=design_record(designs))
     order = np.argsort(linear)
@@ -913,8 +892,7 @@ def admit_grid(
         )
         if not valid:
             return Admission(None, receipt, int(Reason.DATA_INVALID))
-        reader_type = PrefilteredReader if prefiltered else Interpolator
-        reader = reader_type(grid, domain, profile, ReadPolicy(), Tiling(), memory)
+        reader = make_reader(grid, domain, profile=profile, memory=memory)
         absolute, relative = [], []
         for index in range(checks.product_index.size):
             result = reader.read(
