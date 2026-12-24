@@ -2,8 +2,8 @@
 
 Reads the delivery with sinchole at three groups of positions inside the served cell,
 compares each read with a direct float64 propagation made with the delivery's own
-propagator settings, and repeats the comparison for yippy's current blend
-interpolation (``OffJAX``, inverse-distance weights over the four nearest delivered
+propagator settings, and repeats the comparison for the blend interpolation of
+yippy 2.11 (``OffJAX``, inverse-distance weights over the four nearest delivered
 images, each shifted to the query by a Fourier phase ramp).
 
 Groups (all inside the served cell, none on a node):
@@ -83,7 +83,7 @@ def metrics(reads, truth, xy, brightest):
 
 
 def blend_reads(root, xy, chunk=40):
-    """Blend reads (yippy interpolation) of every position [Q, 2], in chunks."""
+    """Blend reads of every position [Q, 2] in chunks, with the reader of yippy 2.11."""
     from lod_unit import lod
     from yippy.offjax import OffJAX
 
