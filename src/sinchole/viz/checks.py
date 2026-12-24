@@ -1,8 +1,8 @@
 """Logarithmic check rails with explicit exact-zero evidence."""
 
+import eyepiece as ep
 import numpy as np
 
-from sinchole.viz import _require
 from sinchole.viz._common import single_ax
 
 
@@ -76,7 +76,6 @@ def plot_check_residuals(
     upper = max(
         target, mirror_tolerance, float(positive.max()) if positive.size else target
     )
-    ep = _require.eyepiece()
     ax = single_ax(ax)
     ax.set_xscale("log")
     ax.set_xlim(floor, upper * 10)

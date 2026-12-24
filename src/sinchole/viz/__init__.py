@@ -5,6 +5,8 @@ Importing this package does not load eyepiece or activate a style. Each
 function accepts one ``ax`` (never an axes array) and returns a PlotResult.
 """
 
+from hwoutils.lazy import lazy_names
+
 _LAZY = {
     "plot_kernel": "kernel",
     "plot_stencil": "kernel",
@@ -18,19 +20,4 @@ _LAZY = {
 }
 
 __all__ = sorted(_LAZY)
-
-
-def __getattr__(name):
-    if name in _LAZY:
-        import importlib
-
-        from sinchole.viz import _require
-
-        _require.eyepiece()
-        module = importlib.import_module(f"sinchole.viz.{_LAZY[name]}")
-        return getattr(module, name)
-    raise AttributeError(f"module 'sinchole.viz' has no attribute '{name}'")
-
-
-def __dir__():
-    return sorted(set(globals()) | set(__all__))
+__getattr__, __dir__ = lazy_names(__name__, _LAZY, needs="eyepiece")

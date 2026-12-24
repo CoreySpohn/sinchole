@@ -1,9 +1,9 @@
 """The two-axis tap stencil of one read, drawn over the node lattice."""
 
+import eyepiece as ep
 import numpy as np
 from matplotlib.colors import to_rgba
 
-from sinchole.viz import _require
 from sinchole.viz._common import (
     lattice_parts,
     query_xy,
@@ -87,7 +87,6 @@ def plot_stencil_2d(
         raise ValueError("quadrant stencils require zero lattice origin")
     if order not in ("spatial", "weight"):
         raise ValueError("order must be 'spatial' or 'weight'")
-    ep = _require.eyepiece()
     nx, ny = shape[::-1].astype(int)
     positive, negative = ep.style.role("positive"), ep.style.role("negative")
     scenery = ep.style.neutral(0.35)

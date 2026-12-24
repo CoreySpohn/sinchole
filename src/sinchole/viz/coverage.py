@@ -1,10 +1,10 @@
 """Stored nodes, virtual reflections, and stencil-served geometry."""
 
+import eyepiece as ep
 import numpy as np
 from matplotlib.patches import Circle, Rectangle
 
 from sinchole.kernel import KernelProfile
-from sinchole.viz import _require
 from sinchole.viz._common import lattice_parts, query_xy, single_ax, stencil_profile
 
 
@@ -46,7 +46,6 @@ def plot_coverage(
     if quadrant and np.any(origin != 0):
         raise ValueError("quadrant coverage requires zero lattice origin")
     point = None if query is None else query_xy(query)
-    ep = _require.eyepiece()
     ax = single_ax(ax)
     nx, ny = shape[::-1].astype(int)
     xx, yy = np.meshgrid(

@@ -1,10 +1,10 @@
 """Hann-windowed spectra on the spatial frequency coordinate."""
 
+import eyepiece as ep
 import numpy as np
 from matplotlib.cbook import normalize_kwargs
 from matplotlib.lines import Line2D
 
-from sinchole.viz import _require
 from sinchole.viz._common import single_ax
 
 
@@ -58,7 +58,6 @@ def plot_band_spectrum(trace, step, *, bandwidth, ax=None, line_kw=None):
         )
 
     frequency, amplitude = spectrum(trace)
-    ep = _require.eyepiece()
     ax = single_ax(ax)
     line = ax.plot(
         frequency,

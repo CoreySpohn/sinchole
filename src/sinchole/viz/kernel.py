@@ -1,5 +1,6 @@
 """Kernel shape and signed one-dimensional stencil views."""
 
+import eyepiece as ep
 import jax.numpy as jnp
 import numpy as np
 from matplotlib.cbook import normalize_kwargs
@@ -8,7 +9,6 @@ from matplotlib.colors import to_rgba
 from matplotlib.lines import Line2D
 
 from sinchole.kernel import weights
-from sinchole.viz import _require
 from sinchole.viz._common import (
     single_ax,
     stencil_profile,
@@ -37,7 +37,6 @@ def plot_kernel(*, ax=None, show_ideal=True, line_kw=None):
         from sinchole.viz import plot_kernel
         result = plot_kernel()
     """
-    ep = _require.eyepiece()
     offsets = np.linspace(-17.0, 17.0, 2001)
     values = np.asarray(weights(jnp.asarray(offsets)))
     ax = single_ax(ax)
@@ -128,7 +127,6 @@ def plot_stencil(
     sample_values = (
         None if samples is None or callable(samples) else np.asarray(samples)
     )
-    ep = _require.eyepiece()
     if reader is not None:
         if origin is not None or spacing is not None or n_nodes is not None:
             raise ValueError("a reader supplies origin, spacing and n_nodes")
