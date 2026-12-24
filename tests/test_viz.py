@@ -332,6 +332,17 @@ def test_residual_local_peak_excludes_pixel_just_outside_source_disk():
     plt.close(result.fig)
 
 
+def test_residual_colorbar_labels_are_the_tick_values():
+    """Fails if ticks of a quarter step, such as 2.5e-7, are labeled 2e-7."""
+    truth = np.ones((4, 4))
+    result = viz.plot_residual(truth + 1e-6 * np.eye(4), truth, pixscale_lod=0.5)
+    result.ax.figure.canvas.draw()
+    axis = result.artists["cbar"].ax.yaxis
+    labels = [float(label.get_text()) for label in axis.get_ticklabels()]
+    assert 2.5e-7 in np.round(np.abs(axis.get_ticklocs()), 12)
+    np.testing.assert_allclose(labels, axis.get_ticklocs(), rtol=1e-6, atol=1e-20)
+
+
 def test_residual_global_and_fixed_peak():
     truth = np.arange(1.0, 13.0).reshape(3, 4)
     for peak in (None, 2.0):
@@ -392,7 +403,8 @@ def test_receipt_zeros_and_nan_counts():
         1,
         2,
     ]
-    override = viz.plot_check_residuals(receipt, independent=[1e-7])
+    override = viz.plot_check_residuals(receipt, independent=[1e-7], target=1.5e-5)
+    assert override.artists["text"][0].get_text() == "target 1.5e-5"
     assert "exactly 0" not in override.ax.get_yticklabels()[0].get_text()
 
 
@@ -517,6 +529,9 @@ def test_spacing_rule_chain_of_numbers():
     labels = [t.get_text() for t in wider.artists["text"]]
     assert "0.317" in labels[2]
     assert "1.2" in labels[1]
+    # 4.0 / 0.317 is 12.6, so the thirteen cells are the ceiling of the ratio.
+    drawn = [t.get_text() for inset in wider.ax.child_axes for t in inset.texts]
+    assert "$\\lceil R/h\\rceil$: 13" in drawn
 
 
 def test_spacing_rule_reads_products_and_lattice(quadrant_delivery):
@@ -547,6 +562,7 @@ def test_stencil_viz_draws_the_reader_profile(full_reader, tone_full):
         expected = np.outer(np.asarray(found.weights[1]), np.asarray(found.weights[0]))
         np.testing.assert_allclose(areas, 100.0 * np.abs(expected).ravel())
         line = viz.plot_stencil(query[0], reader=reader, axis=0)
+        assert "lambda_0/D" in line.ax.get_xlabel()
         segments = np.asarray(line.artists["collection"].get_segments())
         assert len(segments) == count
         np.testing.assert_allclose(segments[:, 1, 1], found.weights[0], atol=1e-15)

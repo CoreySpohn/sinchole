@@ -134,7 +134,7 @@ def plot_check_residuals(
             ax.text(
                 value,
                 row - 0.32,
-                f"{label} " + f"{value:.0e}".replace("e-0", "e-"),
+                f"{label} " + f"{value:.3g}".replace("e-0", "e-"),
                 ha="center",
                 va="bottom",
                 color=ep.style.neutral(0.45),

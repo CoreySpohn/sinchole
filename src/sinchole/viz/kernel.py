@@ -211,7 +211,10 @@ def plot_stencil(
     ).artists["line"]
     ax.set_xlim(state[1][0] - spacing, state[1][-1] + spacing)
     ax.autoscale_view(scalex=False)
-    ax.set_xlabel("node position (samples)")
+    counted = origin == 0 and spacing == 1
+    unit = "samples" if counted else "lattice units"
+    unit = unit if reader is None else "$\\lambda_0/D$"
+    ax.set_xlabel(f"node position ({unit})")
     ax.set_ylabel("weight / sample value" if samples is not None else "weight")
 
     def update(query):
