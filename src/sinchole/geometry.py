@@ -34,24 +34,6 @@ def origin_xy(grid):
     return np.asarray(grid.basis) @ np.array([-grid.center_x, -grid.center_y])
 
 
-def raster_axes(grid):
-    """Host binary64 pixel-center axes of a grid: x per column, y per row.
-
-    Args:
-        grid: Source pixel grid.
-
-    Returns:
-        Tuple of the x coordinates, shape (columns,), taken along the first
-        row, and the y coordinates, shape (rows,), taken down the first
-        column, in the grid's units.
-    """
-    rows, columns = grid.shape
-    (a, b), (c, d) = np.asarray(grid.basis, dtype=np.float64)
-    dx = np.arange(columns, dtype=np.float64) - grid.center_x
-    dy = np.arange(rows, dtype=np.float64) - grid.center_y
-    return a * dx + b * -grid.center_y, c * -grid.center_x + d * dy
-
-
 def spacing_xy(grid):
     """Diagonal source pitches; admission rejects rotated or sheared sources.
 
