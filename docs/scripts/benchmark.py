@@ -177,7 +177,10 @@ def bench_readers(grids, arguments, rounds=3, small=200):
 
 
 def bench_blend(root, count_batch=10000, chunk=100):
-    """Time yippy's blend interpolation on the same kind of positions."""
+    """Time yippy's blend interpolation on the same kind of positions.
+
+    ``OffJAX`` is the reader of yippy 2.11, which the stored numbers belong to.
+    """
     from lod_unit import lod
     from yippy.offjax import OffJAX
 

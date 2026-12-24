@@ -22,8 +22,8 @@ complete signed rectangle or a positive quadrant with a declared and checked
 two-axis mirror symmetry. Admission checks the geometry, the declared physical
 premises, the sampling limit and the memory budget. Every read either returns an
 image with an unknown error bound or refuses with a reason. Reads run in JAX on
-CPU, under `eqx.filter_jit` and `jax.vmap`, and yippy can use sinchole as a
-sampled-intensity backend for its `Coronagraph`.
+CPU, under `eqx.filter_jit` and `jax.vmap`, and yippy can use sinchole for the
+images of points in its `TableOptics`.
 
 A second profile reads from 5 to 10 filtered images per axis instead of 32
 delivered ones, on grids sampled at $\rho\le0.64$, and renders scenes of many
