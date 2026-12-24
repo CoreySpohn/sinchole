@@ -229,6 +229,8 @@ def test_construction_refusals(tone_full):
         sc.SceneRenderer(reader, 1, points)
     with pytest.raises(ValueError, match="margin_nodes"):
         sc.SceneRenderer(reader, 0, points, margin_nodes=-1)
+    with pytest.raises(ValueError, match="scale must"):
+        sc.SceneRenderer(reader, 0, points, scale=np.nan)
     raw = Interpolator(
         sc.admit_grid(**data).require(),
         data["domain"],
@@ -246,6 +248,17 @@ def test_construction_refusals(tone_full):
     )
     with pytest.raises(sc.MemoryLimit, match="scene table"):
         sc.SceneRenderer(lean, 0, points)
+    # Room for the table and one read in all, but not for a wide raster beside them.
+    total = reader.memory_estimate(1)["total"] + 100_000
+    tight = eqx.tree_at(
+        lambda r: r.memory,
+        reader,
+        sc.MemoryBudget(100_000_000, 10_000_000, 60_000_000, total),
+    )
+    wide = jnp.linspace(-1.0, 1.0, 1500)
+    renderer = sc.SceneRenderer(tight, 0, points)
+    with pytest.raises(sc.MemoryLimit, match="scene scratch"):
+        renderer.render_raster(jnp.ones((1500, 1500)), wide, wide)
 
 
 @pytest.mark.medium(reason="forward and reverse render derivatives")

@@ -7,6 +7,7 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
+from hwoutils.leaves import require_range
 from hwoutils.precision import like, require_float64
 
 from sinchole._types import FLOAT_DTYPES, I32, RealArray, check_array, check_static
@@ -128,6 +129,7 @@ class SceneRenderer(AbstractSceneOperator):
         count = reader.grid.intensity.shape[0]
         if type(product_index) is not int or not 0 <= product_index < count:
             raise ValueError("product_index must be an available Python int")
+        require_range("scale", scale)
         if type(margin_nodes) is not int or margin_nodes < 0:
             raise ValueError("margin_nodes must be a nonnegative integer")
         if accumulate not in (None, "float64", "storage"):
@@ -269,8 +271,10 @@ class SceneRenderer(AbstractSceneOperator):
         dtype = self.reader._safe_query.dtype
         if not self._storage_accumulation and self.table.dtype != dtype:
             working_bytes += rows * min(CONTRACT_COLUMNS, pixels) * dtype.itemsize
-        limit = self.reader.memory.max_scratch_bytes
-        if working_bytes > limit:
+        limits = self.reader.memory
+        held = self.reader.memory_estimate(1)["resident"]
+        held += rows * pixels * self.table.dtype.itemsize
+        if working_bytes > min(limits.max_scratch_bytes, limits.max_total_bytes - held):
             raise MemoryLimit(f"scene scratch {working_bytes} bytes exceeds budget")
 
     def _axis_stencil(self, values, axis):
