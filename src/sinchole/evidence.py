@@ -13,6 +13,11 @@ if TYPE_CHECKING:
 class Reason(IntFlag):
     """Version-one uint32 reason masks; multiple reasons can apply.
 
+    The bits are numbered here, for the admission of a table and the reads of it. They
+    are not those of ``hwoutils.status``, which has other reasons at the same numbers.
+    Its functions refuse a member of this enum and the unsigned ``reason_bits`` of a
+    read. Decode them with :func:`reason_names`.
+
     Attributes:
         LAYOUT_UNSUPPORTED: Source layout or numeric range is not supported.
         GRID_INCOMPLETE: Stored nodes do not fill the declared rectangle.
@@ -68,6 +73,9 @@ class Reason(IntFlag):
 
 class Status(IntEnum):
     """Read outcome categories, independent of reason masks.
+
+    They are not status words of ``hwoutils.status``, where 0 means that a value is
+    known. A refused read is 0 here. Ask ``ImageRead.accepted`` instead.
 
     Attributes:
         REFUSED: The read was refused.
