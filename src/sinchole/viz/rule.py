@@ -174,7 +174,12 @@ def plot_spacing_rule(
         Rectangle((to_reach, 0), _STENCIL_MARGIN, 1, facecolor=scenery, alpha=0.8)
     )
     count_panel.text(
-        to_reach / 2, 1.25, f"$R/h$: {to_reach}", ha="center", color=data, fontsize=8
+        to_reach / 2,
+        1.25,
+        f"$\\lceil R/h\\rceil$: {to_reach}",
+        ha="center",
+        color=data,
+        fontsize=8,
     )
     count_panel.text(
         to_reach + _STENCIL_MARGIN / 2,

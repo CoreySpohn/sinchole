@@ -133,7 +133,8 @@ class Receipt:
         allocation_estimate: Pairs of (name, size) for the estimated host
             allocations, in bytes.
         empirical_absolute: Absolute interior check residuals.
-        empirical_local_peak: Local peak references for the interior checks.
+        empirical_local_peak: Relative interior check residuals; NaN without a
+            positive peak reference.
         empirical_max_abs: Largest absolute interior residual; NaN if none.
         mirror_local_peak: Relative mirror check residuals.
         axis_relative: Per-axis relative flip residuals; NaN without a positive

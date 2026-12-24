@@ -260,4 +260,5 @@ def _exponent_label(value, _position):
     """Format a colorbar tick as a compact signed exponent label."""
     if value == 0:
         return "0"
-    return f"{value:.0e}".replace("e-0", "e-").replace("e+0", "e")
+    mantissa, exponent = f"{value:.2e}".split("e")
+    return f"{float(mantissa):g}e{int(exponent)}"
