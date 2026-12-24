@@ -45,6 +45,7 @@ def plan_sampling(
 
     The positive quadrant serves half-open limits along both axes. The upper
     coverage margin comes from the selected kernel, including its filter halo.
+    Small limits get the fewest nodes that the kernel admits.
     """
     profile = KernelProfile() if profile is None else profile
     if len(limits_lod) != 2 or not all(math.isfinite(v) and v > 0 for v in limits_lod):
@@ -57,7 +58,10 @@ def plan_sampling(
         for extent in support_extent
     )
     cells = tuple(math.ceil(value / spacing) for value in limits_lod)
-    nodes = tuple(math.ceil(n + profile.coverage_margins[1]) for n in cells)
+    fewest = profile.minimum_size(True)
+    nodes = tuple(
+        max(math.ceil(n + profile.coverage_margins[1]), fewest) for n in cells
+    )
     return spacing, ratios, cells, nodes
 
 
@@ -78,13 +82,25 @@ def plan_mirror_bases(cells_xy, nodes_xy):
     return tuple(dict.fromkeys(b for b in ordered if b[0] < nx and b[1] < ny))
 
 
-def plan_cell_checks(cells_xy, spacing_lod, kind):
-    """Place sixteen off-node checks in the outermost served box cell."""
+def plan_cell_checks(cells_xy, spacing_lod, kind, limits_lod=None):
+    """Place sixteen off-node checks in the outermost served box cell.
+
+    Where the served limits are not whole multiples of the spacing, pass them: the
+    checks then keep to the served part of that cell. A check beyond the limits is a
+    read that admission refuses.
+    """
     if kind != "box":
         raise ValueError("the cell check layout needs two limits (a box)")
     jx, jy = (n - 1 for n in cells_xy)
+    wide = high = spacing_lod
+    if limits_lod is not None:
+        # Rounded, so that a whole cell keeps its spacing.
+        wide, high = (
+            min(spacing_lod, round(limit - j * spacing_lod, 9))
+            for limit, j in zip(limits_lod, (jx, jy), strict=True)
+        )
     return [
-        (jx * spacing_lod + fx * spacing_lod, jy * spacing_lod + fy * spacing_lod)
+        (jx * spacing_lod + fx * wide, jy * spacing_lod + fy * high)
         for fy in (0.001, 0.25, 0.625, 0.999)
         for fx in (0.001, 0.375, 0.75, 0.999)
     ]

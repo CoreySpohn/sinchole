@@ -165,7 +165,9 @@ def plan_spacing(reference_nm, minimum_nm, support_extent, decimals=6, *, profil
         sampling_ratio(reference_nm, minimum_nm, longest, spacing)
         > profile.margin_limit
     ):
-        spacing = float(Decimal(repr(spacing)) - unit)
+        # A step below the spacing of floats would leave the value as it is.
+        lower = float(Decimal(repr(spacing)) - unit)
+        spacing = min(lower, math.nextafter(spacing, 0.0))
     if spacing <= 0:
         raise ValueError("spacing underflows the requested decimals")
     return spacing
@@ -197,6 +199,7 @@ def judge_checks(
     Returns:
         Tuple of failure messages; empty when every check passes.
     """
+    require_range("check limits", (acceptance_level, mirror_tolerance), 0.0)
     failures = []
     if not interior:
         failures.append("no interior checks were compared")
@@ -205,7 +208,7 @@ def judge_checks(
     elif max(interior) > acceptance_level:
         failures.append(
             f"worst interior residual {max(interior):.3e} "
-            f"exceeds {acceptance_level:.0e}"
+            f"exceeds {acceptance_level:.3g}"
         )
     if reflected:
         if not mirror:
@@ -213,14 +216,14 @@ def judge_checks(
         elif not all(math.isfinite(v) and v <= mirror_tolerance for v in mirror):
             worst = max((v for v in mirror if math.isfinite(v)), default=math.nan)
             failures.append(
-                f"mirror residual {worst:.3e} exceeds {mirror_tolerance:.0e}"
+                f"mirror residual {worst:.3e} exceeds {mirror_tolerance:.3g}"
             )
         for value, is_exact in zip(axis, exact, strict=True):
             if not is_exact and not (
                 math.isfinite(value) and value <= mirror_tolerance
             ):
                 failures.append(
-                    f"axis residual {value:.3e} exceeds {mirror_tolerance:.0e}"
+                    f"axis residual {value:.3e} exceeds {mirror_tolerance:.3g}"
                 )
                 break
     return tuple(failures)

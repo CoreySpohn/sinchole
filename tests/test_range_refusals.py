@@ -4,7 +4,7 @@ import math
 
 import pytest
 
-from sinchole.admission import plan_spacing
+from sinchole.admission import judge_checks, plan_spacing
 from sinchole.prefilter import design_axis
 
 
@@ -25,3 +25,16 @@ def test_support_widths_refuse_nonpositive_and_nonfinite(width):
 def test_support_widths_accept_the_smallest_positive():
     """Fails if a tiny positive width is refused as nonpositive."""
     plan_spacing(1000.0, 800.0, (1.0, 5e-324))
+
+
+def test_check_limits_refuse_nan_and_print_their_digits():
+    """Fails if a NaN limit passes every check, or 1.5e-5 is printed as 2e-05."""
+    checks = ((1.6e-5,), (0.5,), (0.5, 0.5), (False, False))
+    for limits in ((math.nan, 1e-6), (1e-5, math.nan)):
+        level, mirror = limits
+        with pytest.raises(ValueError, match="check limits must"):
+            judge_checks(
+                *checks, reflected=True, acceptance_level=level, mirror_tolerance=mirror
+            )
+    failures = judge_checks(*checks, reflected=False, acceptance_level=1.5e-5)
+    assert failures == ("worst interior residual 1.600e-05 exceeds 1.5e-05",)
