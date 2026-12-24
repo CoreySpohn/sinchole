@@ -1,8 +1,10 @@
 """Host planning and selection share literal sampling thresholds."""
 
 import math
+from fractions import Fraction
 
 import numpy as np
+import pytest
 
 import sinchole as sc
 from sinchole.admission import plan_spacing, sampling_reasons, select_profile
@@ -31,19 +33,34 @@ def test_plan_spacing_and_reader_selection():
     )
 
 
-def test_planned_checks_and_nodes_are_admitted():
-    """Fails if a planned check lies beyond the limits or a small grid is too small.
+@pytest.mark.parametrize(
+    "limits",
+    [
+        (5.0, 5.0),
+        (22.42, 35.34),
+        (4.18, 5.70),
+        (1.1400000006, 3.0),
+        (0.2, 1.1400000001),
+    ],
+)
+def test_planned_cell_checks_lie_inside_the_limits(limits):
+    """Fails if a check lies at or beyond a limit, repeats another, or leaves the cell.
 
-    With limits of whole cells the positions do not depend on passing the limits.
+    The second box is 59 by 93 cells of 0.38 on paper and a little more in floats. The
+    fourth and fifth end just above three cells.
     """
-    for limits in ((5.0, 5.0), (4.18, 5.70), (0.2, 3.0)):
-        spacing, _, cells, _ = sc.plan_sampling(500.0, 500.0, (1.0, 1.0), limits)
-        checks = np.array(sc.plan_cell_checks(cells, spacing, "box", limits))
-        assert np.all((checks > 0) & (checks < limits))
-        assert np.all(checks > (np.array(cells) - 1) * spacing)
-        if limits == (4.18, 5.70):
-            whole = sc.plan_cell_checks(cells, spacing, "box")
-            np.testing.assert_array_equal(checks, whole)
+    spacing, _, cells, nodes = sc.plan_sampling(500.0, 500.0, (1.0, 1.0), limits)
+    exact = [Fraction(str(limit)) / Fraction(str(spacing)) for limit in limits]
+    assert cells == tuple(map(math.ceil, exact)) and nodes == tuple(
+        n + 16 for n in cells
+    )
+    checks = np.array(sc.plan_cell_checks(spacing, limits, "box"))
+    assert len(np.unique(checks, axis=0)) == 16
+    assert np.all((checks > (np.array(cells) - 1) * spacing) & (checks < limits))
+
+
+def test_a_small_quadrant_gets_the_fewest_nodes_that_are_admitted():
+    """Fails if a small limit is planned with a grid too small for its kernel."""
     profile = PrefilteredKernelProfile()
     *_, nodes = sc.plan_sampling(500.0, 450.0, (1.0, 1.0), (0.2, 3.0), profile=profile)
     assert nodes[0] == profile.minimum_size(True) < nodes[1]

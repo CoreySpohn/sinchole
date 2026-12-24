@@ -38,6 +38,16 @@ def plan_radial_checks(count, limit, kind, spacing, seed):
     return points
 
 
+def _cells(limit, spacing):
+    """Return the number of cells up to a limit, and the served width of the last."""
+    count = limit / spacing
+    # Whole on paper is whole here: as floats, 22.42 / 0.38 is a little above 59.
+    if math.isclose(count, round(count), rel_tol=1e-15):  # tol: floating-point, 4 eps
+        return round(count), spacing
+    count = math.ceil(count)
+    return count, limit - (count - 1) * spacing
+
+
 def plan_sampling(
     reference_nm, minimum_nm, support_extent, limits_lod, decimals=6, *, profile=None
 ):
@@ -57,7 +67,7 @@ def plan_sampling(
         sampling_ratio(reference_nm, minimum_nm, extent, spacing)
         for extent in support_extent
     )
-    cells = tuple(math.ceil(value / spacing) for value in limits_lod)
+    cells = tuple(_cells(value, spacing)[0] for value in limits_lod)
     fewest = profile.minimum_size(True)
     nodes = tuple(
         max(math.ceil(n + profile.coverage_margins[1]), fewest) for n in cells
@@ -82,25 +92,18 @@ def plan_mirror_bases(cells_xy, nodes_xy):
     return tuple(dict.fromkeys(b for b in ordered if b[0] < nx and b[1] < ny))
 
 
-def plan_cell_checks(cells_xy, spacing_lod, kind, limits_lod=None):
-    """Place sixteen off-node checks in the outermost served box cell.
+def plan_cell_checks(spacing_lod, limits_lod, kind):
+    """Place sixteen off-node checks in the served part of the outermost box cell.
 
-    Where the served limits are not whole multiples of the spacing, pass them: the
-    checks then keep to the served part of that cell. A check beyond the limits is a
-    read that admission refuses.
+    A check beyond the limits is a read that admission refuses, so in a cell that a
+    limit cuts, the checks keep to the part below it.
     """
     if kind != "box":
         raise ValueError("the cell check layout needs two limits (a box)")
-    jx, jy = (n - 1 for n in cells_xy)
-    wide = high = spacing_lod
-    if limits_lod is not None:
-        # Rounded, so that a whole cell keeps its spacing.
-        wide, high = (
-            min(spacing_lod, round(limit - j * spacing_lod, 9))
-            for limit, j in zip(limits_lod, (jx, jy), strict=True)
-        )
+    (nx, wide), (ny, high) = (_cells(limit, spacing_lod) for limit in limits_lod)
+    x, y = (nx - 1) * spacing_lod, (ny - 1) * spacing_lod
     return [
-        (jx * spacing_lod + fx * wide, jy * spacing_lod + fy * high)
+        (x + fx * wide, y + fy * high)
         for fy in (0.001, 0.25, 0.625, 0.999)
         for fx in (0.001, 0.375, 0.75, 0.999)
     ]
