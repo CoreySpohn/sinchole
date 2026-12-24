@@ -10,10 +10,10 @@ mystnb:
 
 Most users never call sinchole directly. A coronagraph designer sends a
 directory of files, and a user wants off-axis PSFs from it at positions nobody
-propagated. [yippy](https://yippy.readthedocs.io) opens the directory as a
-`Coronagraph` whose off-axis PSFs come from sinchole. The yippy package owns
-everything about files (parsing, units, hashes, caches and the choice of
-backend), and sinchole owns the grid validation, the reads and their refusals.
+propagated. [yippy](https://yippy.readthedocs.io) opens the directory as a table
+of images, and an optic made of it, whose off-axis PSFs come from sinchole. The
+yippy package owns
+everything about files (parsing, units, hashes and the choice of backend), and sinchole owns the grid validation, the reads and their refusals.
 This page shows the yippy side of that division.
 
 :::{admonition} The question of this page
@@ -26,8 +26,8 @@ order, and the close fills in the answers.
 :::
 
 :::{note}
-Installing yippy includes sinchole. Enable JAX 64-bit mode before
-constructing a `Coronagraph` with sinc reads.
+Installing yippy includes sinchole. Enable JAX 64-bit mode before preparing a
+package.
 :::
 
 ## What is a delivery?
@@ -51,7 +51,7 @@ checks/mono-000.fits                 independent check images
 mirror-checks/mono-000.fits          mirror check images
 mirror-report.json                   negative-position and axis comparisons
 legacy-yip/                          stellar and sky products, unchanged
-                                     (needed by Coronagraph)
+                                     (needed by an optic)
 ```
 
 The training images are the nodes of the grid, one image per propagated
@@ -99,20 +99,19 @@ argument, so it has no interior check images, and the starter has
 
 ## Choosing the interpolation backend
 
-`Coronagraph` takes an `interpolation` argument with three values.
+`prepare` takes an `interpolation` argument with three values.
 
 `"blend"` (the default)
-: The existing yippy interpolation of tabulated PSFs. Legacy YIP packages,
-  their caches and their results are unchanged bit for bit.
+: yippy's own interpolation of tabulated PSFs, for every legacy YIP package.
 
 `"sinc"`
-: Strict sinchole reads. The constructor raises if the delivery is not a
+: Strict sinchole reads. `prepare` raises if the delivery is not a
   versioned sinc delivery or if admission refuses the grid.
 
 `"auto"`
 : The sinchole reader serves reads when the delivery is a versioned sinc delivery and admission
   succeeds, otherwise the blend backend with the reason recorded in
-  `coro.interpolation_info`. Data errors (a corrupted hash, a header that
+  `table.interpolation_info`. Data errors (a corrupted hash, a header that
   disagrees with the manifest, an unknown unit) always raise, even in auto
   mode, because they mean the files are wrong rather than that sinc is
   unavailable.
@@ -125,13 +124,13 @@ import jax
 jax.config.update("jax_enable_x64", True)
 
 from yippy import open_yip
+from yippy.table import TableOptics
 
-coro = open_yip("path/to/delivery").prepare(interpolation="sinc")
-image, valid = coro.source_psfs(
-    None, [4.0], [5.5], grid=None
-)  # planet at (4.0, 5.5) lambda0/D
-print(coro.interpolation_info.effective)  # "sinc"
-print(coro.interpolation_info.receipt_id)  # the admission receipt identity
+table = open_yip("path/to/delivery").prepare(interpolation="sinc")
+image, placed, _ = table.read_point(4.0, 5.5)  # planet at (4.0, 5.5) lambda0/D
+print(table.interpolation_info.effective)  # "sinc"
+print(table.interpolation_info.receipt_id)  # the admission receipt identity
+optics = TableOptics(table)  # what a camera reads
 ```
 
 A quadrant delivery has no blend representation, so `"auto"` on a quadrant
@@ -183,16 +182,18 @@ list and the checks. What does not change is the stellar and sky products:
 they stay in their legacy YIP layout, unchanged, in the directory named by
 the manifest key `legacy_package_path`.
 
-## Why does `Coronagraph` need the stellar products?
+## Why does an optic need the stellar products?
 
-`open_yip(path).prepare(interpolation="sinc")` builds the whole coronagraph
-object, and the object also serves the stellar intensity and the sky
-transmission, which sinchole does not read. They come from the legacy
-products (`stellar_intens.fits` and the others of a YIP package) in
-`legacy_package_path`. A delivery meant for direct `Coronagraph` use must
-therefore include them. The public starter holds none, so it is read through
+An optic answers for a planet, for the star and for an even sky.
+`open_yip(path).prepare(interpolation="sinc")` therefore reads the stellar
+intensity and the sky transmission too, which sinchole does not serve. They
+come from the legacy products (`stellar_intens.fits` and the others of a YIP
+package) in `legacy_package_path`, and a delivery meant for direct use must
+include them. An optic also needs samples of the intensity (a `sample_kind` of
+`point`), because a camera integrates over its own pixels. The public starter
+holds pixel integrals and no stellar products, so it is read through
 yippy's router (`route_interpolation`), which returns the sinc backend
-without them, and `yippy-sinc validate` checks its files either way. The
+alone, and `yippy-sinc validate` checks its files either way. The
 example below is not executed on this page, because the starter is not
 distributed with yippy, and it follows the quickstart on yippy's schema
 page.
@@ -209,7 +210,6 @@ _, backend, info = route_interpolation(
     path,
     requested="sinc",  # strict: raise instead of falling back to blend
     options=None,  # None means the default SincOptions
-    downsample_shape=None,  # None means no downsampling, the only choice for a delivery
 )
 psf = backend.create_psf(3.9425, 5.415)  # inside the declared corner cell
 print(info.effective)  # "sinc"
@@ -259,7 +259,7 @@ options = SincOptions(
         "box", "closed", jnp.array([[3.85, 5.35], [4.1, 5.65]]), jnp.zeros(2)
     ),
 )
-coro = open_yip("path/to/delivery", product_id="mono-000").prepare(
+table = open_yip("path/to/delivery", product_id="mono-000").prepare(
     interpolation="sinc", sinc_options=options
 )
 ```
@@ -336,7 +336,7 @@ sees it, and which choices a user makes. The answers, filled in:
 - **A delivery** is a manifest plus the training images ({glue:text}`y_train`
   for the starter), independent check images ({glue:text}`y_checks`) and
   mirror check images ({glue:text}`y_mirror`), and the legacy stellar and sky
-  products that `Coronagraph` needs.
+  products that an optic needs.
 - **yippy checks** every hash, header, layout and metadata declaration before
   it picks a backend, so a damaged delivery never reaches a fallback.
 - **The user chooses** `"blend"`, `"sinc"` or `"auto"`, and a quadrant

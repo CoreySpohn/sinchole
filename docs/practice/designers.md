@@ -199,8 +199,8 @@ The units must not depend on the source. Each value is a pixel integral, or a
 declared mean density, normalized to incident photons at a declared plane, and
 no individual PSF is normalized to its own sum or peak, because a factor that
 changes with source position changes the image's bandwidth
-({doc}`../theory/band-limits`). The yippy format of version 0.1 accepts the
-integral and the mean but not point samples, which sinchole alone accepts.
+({doc}`../theory/band-limits`). The yippy format also accepts point samples, and
+they are what an optic of yippy takes, because a camera integrates over its own pixels.
 The recipe's {ref}`step 3 <recipe-pixel>` shows the three measures.
 
 ## When does one quadrant serve the whole field?
