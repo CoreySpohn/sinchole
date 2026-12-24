@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 from conftest import analytic, delivery, make_reader
 from hwoutils.numerics import eps, roundoff
+from hwoutils.status import is_left_out, is_unknown
 
 import sinchole as sc
 from sinchole.evidence import Reason, Status
@@ -308,3 +309,17 @@ def test_concrete_coordinates_preserve_subpixel_offsets(precision):
         outside = edge.copy()
         outside[0] = np.nextafter(edge[0], direction)
         assert reader.read(outside, product).reason_bits & Reason.OUTSIDE_DOMAIN
+
+
+def test_the_reasons_of_a_read_are_no_status_words(full_reader):
+    """Fails if a reason passes for a status, whose bits mean something else.
+
+    A query that is not finite has the number there of groups that are left out, which
+    does not stop a read.
+    """
+    read = compiled_read(full_reader, jnp.array([jnp.nan, 0.0]), jnp.int32(0))
+    assert not read.accepted and read.reason_bits & Reason.NONFINITE_QUERY
+    for words in (read.reason_bits, Reason.NONFINITE_QUERY):
+        for ask in (is_unknown, is_left_out):
+            with pytest.raises(TypeError, match="status words are signed"):
+                ask(words)
