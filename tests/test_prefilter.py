@@ -26,7 +26,6 @@ from sinchole.grid import CheckSet
 from sinchole.kernel import PrefilteredKernelProfile, read_stencil
 from sinchole.prefilter import (
     build_coefficients,
-    bump_transform,
     design_axis,
     design_grid,
 )
@@ -78,7 +77,7 @@ def quadrant(tone_quadrant):
     ],
 )
 def test_design_figures_at_reference_band(taps, half_width, tone, beta, filter_l1):
-    """Fails if the bump shape, the fit or the tone-error evaluation changes.
+    """Fails if the figures of an admission, or the kernel that they are of, change.
 
     Reference values are the interior figures of the least-squares in-band
     inverse of a Kaiser-Bessel bump at a band edge of 0.3 cycles per node (the
@@ -92,19 +91,6 @@ def test_design_figures_at_reference_band(taps, half_width, tone, beta, filter_l
     np.testing.assert_allclose(design.tone_error, tone, rtol=2e-2)
     np.testing.assert_allclose(design.beta, beta, rtol=1e-3)
     np.testing.assert_allclose(np.sum(np.abs(design.direct[22])), filter_l1, rtol=1e-2)
-    # The closed-form transform agrees with quadrature of the cut bump.
-    grid = np.linspace(-taps / 2, taps / 2, 40001)
-    shape = _bump(grid, taps, design.beta)
-    shape[0] = shape[-1] = 0.5 / np.i0(design.beta)
-    frequency = np.array([0.0, 0.11, 0.3, 0.45])
-    quadrature = (np.cos(2 * np.pi * frequency[:, None] * grid) * shape).sum(1) * (
-        grid[1] - grid[0]
-    )
-    np.testing.assert_allclose(
-        bump_transform(frequency, taps, design.beta),
-        quadrature,
-        rtol=1e-8,
-    )
 
 
 @pytest.mark.medium(reason="dense tone scan of an assembled design, 5 s")

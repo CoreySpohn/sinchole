@@ -1,12 +1,9 @@
 """Deapodization filter design and the coefficient build for prefiltered reads.
 
-A prefiltered read is the interpolation step of a nonuniform fast Fourier
-transform moved into the sample domain. The read applies a compact
-Kaiser-Bessel bump to a coefficient table; the droop of the bump's transform
-inside the signal band is divided out once, when the table is loaded, by a short
-filter along each source axis (Dutt and Rokhlin 1993; Fessler and Sutton 2003;
-Barnett, Magland and af Klinteberg 2019). The composite of filter and bump is
-a wide interpolating kernel, and only its narrow factor is paid per read.
+The kernel and its filters are those of ``hwoutils.short_read``, which every library
+reads band-limited samples with. This module applies them to a delivery: a stored
+quadrant with its mirror images, the reads that a domain can make, and the figures
+that an admission records.
 
 On a tone exp(2 pi i f n), f in cycles per node, a read at fractional
 registration tau returns R(tau, f) times the tone, with
@@ -28,17 +25,12 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 import numpy as np
-from hwoutils.leaves import require_range
-from hwoutils.numerics import eps
-from scipy.special import i0
+from hwoutils.short_read import filtered_kernel
 
 from sinchole.admission import sampling_ratio
 from sinchole.geometry import origin_xy, spacing_xy
 from sinchole.kernel import PREFILTER_HALO
 
-# Trial shapes: beta = factor * pi * taps * (1 - band).
-_BETA_FACTORS = tuple(0.5 + 0.04 * step for step in range(16))
-_FIT_FREQUENCIES = 400
 _CHECK_FREQUENCIES = 301
 # Float64 working-memory target per detector-row chunk of the coefficient build,
 # and the working bytes one stored sample needs while its chunk is filtered.
@@ -57,149 +49,6 @@ def _registrations():
     lobatto = 0.25 * (1.0 - np.cos(np.pi * np.arange(65) / 64))
     limits = np.asarray([1e-9, 0.5 - 1e-9, 0.5 + 1e-9, 1.0 - 1e-9])
     return np.unique(np.concatenate([lobatto, 0.5 + lobatto, limits]))
-
-
-def bump_transform(frequency, taps, beta):
-    """Fourier transform of the bump at ``frequency`` in cycles per node.
-
-    The compactly supported Kaiser-Bessel function has the closed transform
-    taps * sinh(z) / (z * I0(beta)) with z**2 = beta**2 - (pi * taps * f)**2,
-    continued as sin(z) / z beyond the main lobe.
-
-    Args:
-        frequency: Frequencies in cycles per node; any shape.
-        taps: Bump taps per axis.
-        beta: Kaiser-Bessel shape parameter, dimensionless.
-
-    Returns:
-        Transform values, same shape as ``frequency``.
-    """
-    frequency = np.asarray(frequency, dtype=np.float64)
-    square = beta**2 - (np.pi * taps * frequency) ** 2
-    root = np.sqrt(np.abs(square))
-    safe = np.where(root > 0, root, 1.0)
-    lobe = np.where(square >= 0, np.sinh(safe), np.sin(safe)) / safe
-    return taps * np.where(root > 0, lobe, 1.0) / i0(beta)
-
-
-def _bump(argument, taps, beta):
-    """Evaluate the Kaiser-Bessel bump on the host design grid."""
-    phase = argument / (taps / 2)
-    inside = np.maximum(1 - phase**2, 0.0)
-    return np.where(np.abs(phase) < 1, i0(beta * np.sqrt(inside)) / i0(beta), 0.0)
-
-
-def bump_scale(taps, beta):
-    """Mean tap sum of the bump over registrations, so read weights sum to about 1.
-
-    Args:
-        taps: Bump taps per axis.
-        beta: Kaiser-Bessel shape parameter, dimensionless.
-
-    Returns:
-        Mean over 64 registrations of the summed bump weights, dimensionless.
-    """
-    registration = (8.0 * np.arange(64) + 0.5) / 512.0
-    offsets = np.arange(-taps, taps + 1)
-    return float(np.mean(np.sum(_bump(registration[:, None] - offsets, taps, beta), 1)))
-
-
-def _fit(taps, beta, scale, band, left, right):
-    """Minimum-norm least-squares filter on offsets -left..right.
-
-    The fit asks D(f) * bump_transform(f) = scale on the band only and imposes
-    nothing outside it, which keeps the filter short and its gain small. The
-    stacked system has full column rank only near the widest admitted bands
-    (about 0.3 cycles per node and above). On a narrower band it is rank
-    deficient to working precision, and the solver returns the minimum-norm
-    solution among the least-squares ones after discarding singular values
-    below ``rcond`` times the largest. The cutoff is pinned to the binary64
-    epsilon times the larger dimension of the system, so the choice does not
-    depend on a library default.
-    """
-    offsets = np.arange(-left, right + 1)
-    frequency = np.linspace(0.0, band, _FIT_FREQUENCIES)
-    phase = 2 * np.pi * frequency[:, None] * offsets[None, :]
-    system = np.concatenate([np.cos(phase), np.sin(phase)])
-    target = np.concatenate(
-        [scale / bump_transform(frequency, taps, beta), np.zeros(_FIT_FREQUENCIES)]
-    )
-    rcond = eps(np.float64) * max(system.shape)
-    return np.linalg.lstsq(system, target, rcond=rcond)[0]
-
-
-class _Filters:
-    """Filters of one axis design, keyed by the stored nodes on each side."""
-
-    def __init__(self, taps, beta, scale, band, half_width):
-        """Record the axis design.
-
-        Args:
-            taps: Bump taps per axis.
-            beta: Kaiser-Bessel shape parameter, dimensionless.
-            scale: Mean tap sum of the bump, dimensionless.
-            band: Band edge, in cycles per node.
-            half_width: Half-width of the interior filter, in nodes.
-        """
-        self.taps, self.beta, self.scale = taps, beta, scale
-        self.band, self.half_width = band, half_width
-        self._cache = {}
-
-    def get(self, left, right):
-        """Return the filter on offsets -left..right, mirrored where left < right.
-
-        Args:
-            left: Number of stored nodes on the low side.
-            right: Number of stored nodes on the high side.
-
-        Returns:
-            Filter coefficients for offsets -left..right, length left + right + 1.
-        """
-        key = (left, right)
-        if key not in self._cache:
-            if left < right:
-                value = self.get(right, left)[::-1]
-            else:
-                value = _fit(self.taps, self.beta, self.scale, self.band, left, right)
-                if left == right:
-                    value = 0.5 * (value + value[::-1])
-            self._cache[key] = value
-        return self._cache[key]
-
-    def transfer(self, left, right, frequency):
-        """Transfer function D(f) of one filter, relative to its own node.
-
-        Args:
-            left: Number of stored nodes on the low side.
-            right: Number of stored nodes on the high side.
-            frequency: Frequencies in cycles per node, shape (n_f,).
-
-        Returns:
-            Complex transfer function values, shape (n_f,).
-        """
-        offsets = np.arange(-left, right + 1)
-        phase = 2j * np.pi * frequency[:, None] * offsets[None, :]
-        return np.exp(phase) @ self.get(left, right)
-
-
-def _tap_terms(taps, beta, scale, registration, frequency):
-    """Relative tap offsets, bump weights [tau, k] and tone terms [tau, k, f]."""
-    offsets = np.arange(-(taps // 2) - 1, taps // 2 + 2)
-    weight = _bump(registration[:, None] - offsets, taps, beta) / scale
-    shift = offsets[None, :, None] - registration[:, None, None]
-    tone = np.exp(2j * np.pi * shift * frequency[None, None, :])
-    return offsets, weight, weight[:, :, None] * tone
-
-
-def _interior_error(taps, beta, band, half_width):
-    """Worst in-band tone error of an interior read on a coarse trial grid."""
-    scale = bump_scale(taps, beta)
-    filters = _Filters(taps, beta, scale, band, half_width)
-    frequency = np.linspace(0.0, band, _CHECK_FREQUENCIES)
-    registration = (8.0 * np.arange(64) + 0.5) / 512.0
-    _, _, terms = _tap_terms(taps, beta, scale, registration, frequency)
-    response = terms.sum(1) * filters.transfer(half_width, half_width, frequency)
-    return float(np.max(np.abs(response - 1.0))), filters
 
 
 @dataclass(frozen=True)
@@ -248,7 +97,7 @@ class AxisDesign:
 
 @lru_cache(maxsize=32)
 def design_axis(taps, filter_half_width, band, size, reflected, cells=None):
-    """Design the bump shape and every filter one source axis needs.
+    """Assemble the filters one source axis needs, and their figures.
 
     Designs are cached by their arguments and always use host float64.
 
@@ -269,26 +118,17 @@ def design_axis(taps, filter_half_width, band, size, reflected, cells=None):
         only stored nodes; across a mirror axis the filter runs over reflected
         samples and needs no edge treatment.
     """
-    require_range("The design band", band, 0.0, 0.5, open_low=True, open_high=True)
-    trials = []
-    for factor in _BETA_FACTORS:
-        beta = factor * math.pi * taps * (1.0 - band)
-        error, filters = _interior_error(taps, beta, band, filter_half_width)
-        trials.append((error, beta, filters))
-    _, beta, filters = min(trials, key=lambda trial: trial[0])
-    scale = filters.scale
+    kernel = filtered_kernel(taps, filter_half_width, band)
     low, high = (1 - size, size - 1) if reflected else (0, size - 1)
     signed = high - low + 1
     sides = [
         (min(filter_half_width, node - low), min(filter_half_width, high - node))
         for node in range(low, high + 1)
     ]
-    matrix = np.zeros((signed, signed))
-    for row, (left, right) in enumerate(sides):
-        matrix[row, row - left : row + right + 1] = filters.get(left, right)
+    matrix = kernel.matrix(signed)
     registration = _registrations()
     frequency = np.linspace(0.0, band, _CHECK_FREQUENCIES)
-    offsets, weight, terms = _tap_terms(taps, beta, scale, registration, frequency)
+    offsets, weight, terms = kernel.terms(registration, frequency)
     # First tap of the stencil relative to the cell base, per registration.
     if taps % 2:
         first = np.where(registration >= 0.5, 1, 0) - (taps - 1) // 2
@@ -307,7 +147,7 @@ def design_axis(taps, filter_half_width, band, size, reflected, cells=None):
         key = (pattern, tuple(covered.tolist()))
         if key not in worst:
             transfer = np.stack(
-                [filters.transfer(left, right, frequency) for left, right in pattern]
+                [kernel.transfer(left, right, frequency) for left, right in pattern]
             )
             response = np.einsum("tkf,kf->tf", terms, transfer)
             error = np.max(np.abs(response - 1.0), axis=1)
@@ -315,7 +155,7 @@ def design_axis(taps, filter_half_width, band, size, reflected, cells=None):
             for column, (left, right) in enumerate(pattern):
                 start = signed + column - left
                 composite[:, start : start + left + right + 1] += (
-                    weight[:, column : column + 1] * filters.get(left, right)[None, :]
+                    weight[:, column : column + 1] * kernel.filter(left, right)[None, :]
                 )
             l1 = np.sum(np.abs(composite), axis=1)
             worst[key] = (
@@ -338,8 +178,8 @@ def design_axis(taps, filter_half_width, band, size, reflected, cells=None):
         taps,
         filter_half_width,
         band,
-        beta,
-        scale,
+        kernel.beta,
+        kernel.scale,
         tone_error,
         interior or tone_error,
         gain,
