@@ -57,6 +57,38 @@ def test_permission_boundaries(kind, boundary):
         ),
         expected,
     )
+    wide = np.asarray(queries, np.float64)
+    for same in (wide, jnp.asarray(wide), queries.astype(jnp.float32)):
+        np.testing.assert_array_equal(domain.contains(same), expected)
+
+
+@pytest.mark.parametrize("kind", ["box", "annulus"])
+def test_an_override_only_narrows_what_is_served(kind, full_delivery):
+    """Fails if a user can widen the served range, at either end of it.
+
+    A check has to lie in that range too, and where all its images are.
+    """
+
+    def between(low, high, boundary="closed"):
+        if kind == "box":
+            return sc.Domain("box", boundary, [[low, low], [high, high]], [0, 0])
+        return sc.Domain("annulus", boundary, np.zeros((2, 2)), [low, high])
+
+    served, narrow = between(0.5, 0.9), between(0.6, 0.8)
+    assert sc.restrict_domain(served, narrow) is narrow
+    assert sc.restrict_domain(served) is sc.restrict_domain(None, served) is served
+    for wide in (between(0.4, 0.8), between(0.6, 1.0)):
+        with pytest.raises(ValueError, match="cannot expand"):
+            sc.restrict_domain(served, wide)
+    with pytest.raises(ValueError, match="geometry and boundary"):
+        sc.restrict_domain(served, between(0.6, 0.8, "lower_closed_upper_open"))
+
+    lattice = full_delivery["declared_lattice"]
+    sc.validate_check_positions([[0.6, 0.6]], served, lattice, False)
+    for places, where in (([[0.6, 0.6], [0.1, 0.1]], "served"), ([[4, 4]], "stencil")):
+        domain = served if where == "served" else None
+        with pytest.raises(ValueError, match=f"outside {where}"):
+            sc.validate_check_positions(places, domain, lattice, False)
 
 
 def test_subnormal_host_rejection(full_delivery):
@@ -106,6 +138,12 @@ def test_runtime_domain_uses_represented_position(kind, precision):
         [[-1, -1], [1, 1]] if kind == "box" else np.zeros((2, 2)),
         [0, 1] if kind == "annulus" else [0, 0],
     )
+    # In 32 bits, whatever the lane: 0.1 lies between two numbers.
+    sizes = [[-0.1, -0.1], [0.1, 0.1]] if kind == "box" else np.zeros((2, 2))
+    small = sc.Domain(kind, "closed", sizes, [0, 0.1] if kind == "annulus" else [0, 0])
+    above = np.float32(0.1)
+    for value, inside in ((above, False), (np.nextafter(above, np.float32(0)), True)):
+        assert bool(small.contains(jnp.array([value, 0], jnp.float32))) is inside
     point = np.array([np.nextafter(1.0, np.inf), 0.0])
     assert not domain.contains(point)
     for runtime in (domain.contains, eqx.filter_jit(domain.contains)):
