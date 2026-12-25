@@ -7,18 +7,17 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
+from hwoutils.numerics import round_up
 from hwoutils.precision import like
 
 from sinchole._types import check_static
 from sinchole.geometry import array_namespace, origin_xy, spacing_xy
 from sinchole.kernel import (
-    KernelProfile,
-    _float32_ceiling,
+    RAW_PROFILE,
     flush_subnormal,
     lattice_phase_start,
 )
 
-_RAW_PROFILE = KernelProfile()
 MIN_GEOMETRY_LOD = 1e-6  # tol: algorithm, 1e-6 lambda/D minimum nonzero geometry
 MAX_GEOMETRY_LOD = 1e6
 
@@ -121,11 +120,11 @@ class Domain(eqx.Module):
             lower, upper = self.limits_xy_lod
             # Round a boundary toward the first allowed representable value.
             # This preserves membership for the same represented query.
-            low = query >= like(_float32_ceiling(lower), query)
+            low = query >= like(round_up(lower), query)
             if self.boundary == "closed":
-                high = query <= like(-_float32_ceiling(-upper), query)
+                high = query <= like(-round_up(-upper), query)
             else:
-                high = query < like(_float32_ceiling(upper), query)
+                high = query < like(round_up(upper), query)
             return jnp.all(low & high)
         lower, upper = self.radii_lod**2
         below_lower = _rounded_sum_below(query, lower, inclusive=False)
@@ -240,7 +239,7 @@ def in_supported_range(domain):
     ) and MIN_GEOMETRY_LOD <= outer <= MAX_GEOMETRY_LOD
 
 
-def coverage(query, lattice, reflected, profile=_RAW_PROFILE):
+def coverage(query, lattice, reflected, profile=RAW_PROFILE):
     """Check float stencil ranges before any potentially overflowing int cast.
 
     A query is covered when its taps, and the profile's halo of stored nodes
@@ -286,7 +285,7 @@ def covered_start(start, size, reflected, profile):
     return xp.all(xp.isfinite(start) & (start >= lower) & (start <= upper), axis=-1)
 
 
-def safe_query(domain, lattice, reflected, profile=_RAW_PROFILE):
+def safe_query(domain, lattice, reflected, profile=RAW_PROFILE):
     """Find and verify a point in the domain/coverage intersection.
 
     Test inclusive coverage endpoints before their inward neighbours, box
@@ -418,7 +417,7 @@ def validate_check_positions(positions, domain, lattice, reflected, profile=None
     Raises:
         ValueError: If a check lies outside the domain or stencil coverage.
     """
-    profile = KernelProfile() if profile is None else profile
+    profile = RAW_PROFILE if profile is None else profile
     for point in np.asarray(positions, dtype=np.float64):
         if domain is not None and not domain._contains_host(point):
             raise ValueError("DATA_INVALID: independent check outside served domain")

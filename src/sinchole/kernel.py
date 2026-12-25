@@ -9,6 +9,7 @@ import jax.numpy as jnp
 import numpy as np
 from hwoutils.kernels import i0_sqrt, kaiser_sinc
 from hwoutils.leaves import is_traced
+from hwoutils.numerics import round_up, split_host
 from hwoutils.precision import float_dtype, like
 
 from sinchole._types import Boolean
@@ -152,6 +153,9 @@ class KernelProfile(AbstractKernelProfile):
             32.
         """
         return 17 if reflected else 32
+
+
+RAW_PROFILE = KernelProfile()
 
 
 class PrefilteredKernelProfile(AbstractKernelProfile):
@@ -310,16 +314,9 @@ def upper_half_cell(query, origin, spacing):
     return upper.astype(difference.dtype)
 
 
-def _float32_ceiling(value):
-    """First binary32 value at or above a host binary64 boundary."""
-    rounded = np.asarray(value, dtype=np.float32)
-    return np.where(rounded < value, np.nextafter(rounded, np.float32(np.inf)), rounded)
-
-
 def _relative_phase(query, origin, spacing):
     """Subtract the host reference before rounding away its low bits."""
-    high = origin.astype(np.float32)
-    low = origin - np.asarray(high, dtype=np.float64)
+    high, low = split_host(origin)
     return ((query - like(high, query)) - like(low, query)) / like(spacing, query)
 
 
@@ -372,7 +369,7 @@ def float32_stencil_start(profile, query, origin, spacing, size, reflected):
             boundary,
         )
         gap = boundary - np.nextafter(boundary, -np.inf)
-        edges = _float32_ceiling((o + boundary) - gap / 2)
+        edges = round_up((o + boundary) - gap / 2)
         previous = np.nextafter(edges, np.float32(-np.inf))
         earlier = (
             _host_start(profile, np.asarray(previous, dtype=np.float64) - o, h) >= tap

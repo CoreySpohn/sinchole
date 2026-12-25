@@ -33,7 +33,7 @@ from sinchole.admission import (
 from sinchole.domain import in_supported_range, safe_query
 from sinchole.evidence import Admission, MemoryLimit, Reason, Receipt
 from sinchole.geometry import origin_xy, spacing_xy
-from sinchole.kernel import KernelProfile, PrefilteredKernelProfile
+from sinchole.kernel import RAW_PROFILE, PrefilteredKernelProfile
 from sinchole.prefilter import design_grid, design_record, sampling_ratios
 
 
@@ -655,9 +655,6 @@ def _digest(*values):
     return digest.hexdigest()
 
 
-_DEFAULT_PROFILE = KernelProfile()
-
-
 def admit_grid(
     intensity_nodes,
     offsets_xy_lod,
@@ -667,7 +664,7 @@ def admit_grid(
     products,
     reflection,
     domain,
-    profile=_DEFAULT_PROFILE,
+    profile=RAW_PROFILE,
     checks=None,
     memory,
     mirror_checks=None,

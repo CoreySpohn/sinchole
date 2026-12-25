@@ -1,5 +1,7 @@
 """Extended-scene rendering against brute-force sums of reads."""
 
+from dataclasses import replace
+
 import equinox as eqx
 import jax
 import jax.numpy as jnp
@@ -231,6 +233,11 @@ def test_construction_refusals(tone_full):
         sc.SceneRenderer(reader, 0, points, margin_nodes=-1)
     with pytest.raises(ValueError, match="scale must"):
         sc.SceneRenderer(reader, 0, points, scale=np.nan)
+    # The first row and column of a turned grid misplace its far corner by a pixel.
+    grid = source_grid((-0.2, -0.2), (0.1, 0.1), (5, 5), reader.grid.source.frame)
+    turned = replace(grid, basis=((0.08, -0.06), (0.06, 0.08)))
+    with pytest.raises(ValueError, match="diagonal basis"):
+        sc.SceneRenderer(reader, 0, points).render(jnp.ones(grid.shape), turned)
     raw = Interpolator(
         sc.admit_grid(**data).require(),
         data["domain"],

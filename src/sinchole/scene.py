@@ -13,7 +13,7 @@ from hwoutils.precision import like, require_float64
 from sinchole._types import FLOAT_DTYPES, I32, RealArray, check_array, check_static
 from sinchole.domain import covered_start
 from sinchole.evidence import MemoryLimit, Reason, Status
-from sinchole.geometry import array_namespace, raster_axes
+from sinchole.geometry import array_namespace
 from sinchole.reader import ImageRead, PrefilteredReader
 
 # Detector columns widened to binary64 at a time when a narrower table is
@@ -386,7 +386,7 @@ class SceneRenderer(AbstractSceneOperator):
             Tuple of the image (detector shape, in delivered units times
             ``scale``) and the boolean readable-cell mask, shape (H, W).
         """
-        x, y = raster_axes(grid)
+        x, y = grid.regular_axes()
         flux = like(flux, self.reader._safe_query)
         fold = self._fold_raster(flux, x, y)
         image = self._image(fold.amplitudes) * self.scale

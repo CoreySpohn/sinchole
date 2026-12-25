@@ -2,13 +2,13 @@
 
 from dataclasses import replace
 
+import eyepiece as ep
 import numpy as np
 from hwoutils.precision import host_build
 from matplotlib.patches import Circle
 from matplotlib.ticker import FuncFormatter
 from optixstuff.grids import PixelGrid
 
-from sinchole.viz import _require
 from sinchole.viz._common import query_xy, single_ax
 
 
@@ -77,7 +77,6 @@ def plot_read(
         result.update(np.full((8, 10), 2.0))
     """
     data = _image(read)
-    ep = _require.eyepiece()
     grid = _display_grid(data.shape, pixscale_lod, pixels)
     ax = single_ax(ax)
     if vmin is None:
@@ -162,7 +161,6 @@ def plot_residual(
         raise ValueError("scale must be 'signed' or 'magnitude'")
     data, truth_data = _image(read), _image(truth)
     source = None if source_xy_lod is None else query_xy(source_xy_lod)
-    ep = _require.eyepiece()
     grid = _display_grid(data.shape, pixscale_lod, pixels)
     # Keep source-disk membership in the static grid's host precision.
     x, y = host_build(

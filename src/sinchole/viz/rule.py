@@ -2,10 +2,10 @@
 
 import math
 
+import eyepiece as ep
 import numpy as np
 from matplotlib.patches import Circle, Rectangle
 
-from sinchole.viz import _require
 from sinchole.viz._common import lattice_parts, single_ax
 from sinchole.viz.coverage import plot_coverage
 
@@ -98,7 +98,6 @@ def plot_spacing_rule(
     spacing_x = float(spacing[0])
     reach_x = (nodes_x - _STENCIL_MARGIN) * spacing_x
     to_reach = nodes_x - _STENCIL_MARGIN
-    ep = _require.eyepiece()
     ax = single_ax(ax)
     ax.set_axis_off()
     ink, data = ep.style.role("text"), ep.style.role("data")
