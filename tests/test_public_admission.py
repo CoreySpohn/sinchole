@@ -54,6 +54,13 @@ def test_planned_cell_checks_lie_inside_the_limits(limits):
     assert cells == tuple(map(math.ceil, exact)) and nodes == tuple(
         n + 16 for n in cells
     )
+    # The shells of the other checks reach from the center to the limits.
+    shells = np.array(sc.plan_radial_checks(8, limits, "box", spacing, 0)) / limits
+    shells = 8 * np.hypot(*shells.T) - np.arange(8)
+    assert np.all((shells > 0.1) & (shells < 0.9))
+    with pytest.raises(ValueError, match="could not place"):
+        # Along y every place is on a node of so wide a lattice.
+        sc.plan_radial_checks(2, limits, "box", np.array([spacing, 1e6]), 0)
     checks = np.array(sc.plan_cell_checks(spacing, limits, "box"))
     assert len(np.unique(checks, axis=0)) == 16
     assert np.all((checks > (np.array(cells) - 1) * spacing) & (checks < limits))

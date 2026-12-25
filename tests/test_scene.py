@@ -45,6 +45,7 @@ def test_translated_host_scenes_keep_distinct_sources_and_flux_tangents(full_del
     The dyadic translation, offsets and pitch are exact in binary64, and the
     two sources are one binary32 unit apart at the translation. The signed
     difference of two nearby reads exposes a collapsed coordinate.
+    Only a scene on a grid takes the conversion of the renderer, here 4.
     Each scene fold can regroup the two tap contractions, budgeted at 128
     working epsilon units on the sum of the absolute source image peaks.
     """
@@ -77,12 +78,12 @@ def test_translated_host_scenes_keep_distinct_sources_and_flux_tangents(full_del
     budget = float(roundoff(scale, n_ops=128, dtype=expected.dtype))
     assert jnp.max(jnp.abs(expected)) > budget
     x, y = positions[:, 0], positions[:1, 1]
-    raster = sc.SceneRenderer.from_raster(reader, 0, x, y)
+    raster = sc.SceneRenderer.from_raster(reader, 0, x, y, scale=4.0)
     raster_grid = source_grid(positions[0], (0.03125, 0.03125), (1, 2), lattice.frame)
     direction = jnp.array([1.0, -1.0])
     for render in (
         lambda f: raster.render_raster(f[None, :], x, y).intensity,
-        lambda f: raster.render(f[None, :], raster_grid)[0],
+        lambda f: raster.render(f[None, :], raster_grid)[0] / 4,
     ):
         for run in (render, eqx.filter_jit(render)):
             np.testing.assert_allclose(run(direction), expected, rtol=0, atol=budget)
@@ -158,11 +159,11 @@ def test_refusals_padding_and_margin(tone_quadrant):
         np.testing.assert_array_equal(padded.intensity, without.intensity)
     # A shift of one node spacing stays inside the margin; the tight set refuses.
     shift = jnp.array([0.3, -0.28])
-    moved = renderer.render_raster(flux, x * 0.8 + shift[0], y * 0.8 + shift[1])
+    moved = renderer.render_raster(flux, x + shift[0], y + shift[1])
     assert bool(moved.accepted)
     np.testing.assert_allclose(
         moved.intensity,
-        brute(reader, centers * 0.8 + shift, flux.ravel()),
+        brute(reader, centers + shift, flux.ravel()),
         rtol=0,
         atol=float(roundoff(jnp.max(good), n_ops=128)),
     )
@@ -184,6 +185,11 @@ def test_refusals_padding_and_margin(tone_quadrant):
     )
     dark = patch.render_raster(jnp.zeros((3, 3)), x + 1.2, y)
     assert bool(dark.accepted)
+    # Between two sources that lie apart are nodes that neither of them gathered.
+    ends = jnp.array([-1.2, 1.2])
+    apart = sc.SceneRenderer(reader, 0, jnp.stack([ends, ends], axis=1), margin_nodes=0)
+    assert bool(apart.render_raster(jnp.eye(2), ends, ends).accepted)
+    assert not bool(apart.render_raster(jnp.ones((2, 2)), ends, ends).accepted)
     # Gather a raster crossing the permission boundary; only lit pixels matter.
     mixed_x = jnp.array([0.0, 3.0])
     mixed = sc.SceneRenderer.from_raster(reader, 0, mixed_x, y)

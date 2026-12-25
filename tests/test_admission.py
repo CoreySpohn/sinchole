@@ -55,7 +55,7 @@ def test_grid_and_evidence_refusals(full_delivery, case, reason):
             data,
             "products",
             lambda p: p.premises.evidence,
-            jnp.zeros(6, dtype=jnp.int32),
+            jnp.ones(6, dtype=jnp.int32).at[2].set(0),
         )
     else:
         data = changed(
@@ -232,7 +232,7 @@ def test_shuffled_coordinates_and_float32_offsets(full_delivery):
 def test_checkset_is_empirical(full_delivery):
     """Fails if independent residuals become a bound or lose their scope."""
     positions = jnp.array([[0.13, -0.21], [-0.21, 0.13]])
-    truth = jax.vmap(analytic)(positions)
+    truth = jax.vmap(analytic)(positions).at[0].add(1e-3)
     peaks = jnp.array([3.0, 4.0])
     checks = CheckSet(
         positions,
@@ -264,6 +264,79 @@ def test_checkset_is_empirical(full_delivery):
         result.empirical_max_abs, jnp.full(2, admission.receipt.empirical_max_abs)
     )
     assert bool(jnp.all((result.reason_bits & Reason.EMPIRICAL_ONLY) != 0))
+    np.testing.assert_allclose(result.empirical_max_abs, 1e-3, rtol=1e-3)
+    # A check that cannot be read has not passed.
+    data["checks"] = replace(checks, source_xy_lod=positions.at[1].set(3.0))
+    refused = Reason.OUTSIDE_DOMAIN | Reason.DATA_INVALID
+    assert sc.admit_grid(**data).reason_bits & refused == refused
+
+
+def test_a_mirror_error_is_a_share_of_the_light_at_the_source():
+    """Fails if a bright pixel far from the source makes a mirror error look small.
+
+    Four corners more than 1 lambda/D from any source of the checks hold 50 times the
+    light of the peak, and one pixel of a check is off by 1e-7.
+    """
+    shape = 12, 10
+    corners = jnp.zeros(shape).at[jnp.array([0, 0, -1, -1]), jnp.array([0, -1] * 2)]
+
+    def truth(source):
+        return analytic(source, shape=shape) + corners.set(150.0)
+
+    data = delivery(quadrant=True, shape=shape, truth=truth)
+    checks = data["mirror_checks"]
+    images = jnp.asarray(checks.intensity).at[0, 5, 5].add(1e-7)
+    data["mirror_checks"] = replace(checks, intensity=images)
+    share = sc.admit_grid(**data).receipt.mirror_local_peak[0]
+    peak = analytic(checks.source_xy_lod[0], shape=shape).max()
+    np.testing.assert_allclose(share, 1e-7 / peak, rtol=1e-5)
+
+
+def test_each_of_two_products_counts(quadrant_delivery):
+    """Fails if what is known, or was checked, of one product passes for both."""
+    data = dict(quadrant_delivery)
+    products, checks = data["products"], data["mirror_checks"]
+    twice = {
+        name: np.repeat(np.asarray(getattr(products, name)), 2, axis=0)
+        for name in (
+            "wavelength_nm",
+            "limits_nm",
+            "sampling_min_nm",
+            "support_extent_xy",
+            "support_evidence",
+        )
+    }
+    units = replace(
+        products.normalization,
+        photon_conversion=np.ones(2),
+        reference_uncertainty_fraction=np.full(2, np.nan),
+    )
+    sources = products.support_source_ids * 2
+    twice |= dict(normalization=units, support_source_ids=sources)
+    data["products"] = replace(products, **twice)
+    data["intensity_nodes"] = jnp.repeat(data["intensity_nodes"], 2, axis=0)
+    data["reflection"] = replace(data["reflection"], check_passed=jnp.zeros(2, bool))
+    both = {
+        name: jnp.concatenate([jnp.asarray(getattr(checks, name))] * 2)
+        for name in ("source_xy_lod", "indices_xy", "intensity")
+    }
+    both["product_index"] = jnp.repeat(jnp.arange(2, dtype=jnp.int32), 3)
+    data["mirror_checks"] = replace(checks, **both)
+    grid = sc.admit_grid(**data).require()
+
+    unsure = replace(data["products"], support_evidence=jnp.array([1, 0], jnp.int32))
+    result = sc.admit_grid(**data | {"products": unsure})
+    assert result.reason_bits & Reason.UNKNOWN_BANDWIDTH
+    fewer = both | {"product_index": both["product_index"].at[-1].set(0)}
+    result = sc.admit_grid(**data | {"mirror_checks": replace(checks, **fewer)})
+    assert result.reason_bits & Reason.SYMMETRY_CHECK_MISSING
+    failed = eqx.tree_at(
+        lambda g: g.reflection.check_passed, grid, jnp.array([True, False])
+    )
+    with pytest.raises(ValueError, match="have not passed"):
+        Interpolator(
+            failed, data["domain"], sc.KernelProfile(), sc.Tiling(), data["memory"]
+        )
 
 
 @pytest.mark.parametrize(
