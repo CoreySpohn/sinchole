@@ -27,12 +27,28 @@ from sinchole.kernel import PrefilteredKernelProfile, read_stencil
 from sinchole.prefilter import (
     build_coefficients,
     design_axis,
+    design_band,
     design_grid,
 )
 from sinchole.reader import Interpolator, PrefilteredReader, read_batch, require_read
 
 compiled_read = eqx.filter_jit(lambda reader, q, p: reader.read(q, p))
 BUDGET = sc.MemoryBudget(100_000_000, 10_000_000, 60_000_000, 400_000_000)
+
+
+def test_a_filter_holds_the_finest_wave_of_every_product():
+    """Fails if the band is that of the longest wave, or if the axes are exchanged.
+
+    A pupil of 1 by 0.8 diameters at 500 nm, a campaign down to 400 nm, and steps of
+    0.25 and 0.3: 500 / 400 * width * step cycles a node.
+    """
+    products = dataclasses.replace(
+        delivery()["products"],
+        campaign_sampling_min_nm=400.0,
+        support_extent_xy=[[1.0, 0.8]],
+    )
+    band = design_band(products, (0.25, 0.3))
+    np.testing.assert_allclose(band, [0.3125, 0.3], rtol=1e-15)
 
 
 def figures(record):

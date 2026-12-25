@@ -180,7 +180,7 @@ def test_mixed_batch_and_empty(full_reader):
             [jnp.finfo(full_reader._safe_query.dtype).max, 0.0],
         ]
     )
-    products = jnp.array([0, 0, 0, 99, 0], dtype=jnp.int32)
+    products = jnp.array([0, 0, 0, 1, 0], dtype=jnp.int32)  # there is one, number 0
     result = compiled_batch(full_reader, queries, products)
     np.testing.assert_array_equal(result.accepted, [True, False, False, False, False])
     assert bool(jnp.all(jnp.isnan(result.intensity[1:])))
