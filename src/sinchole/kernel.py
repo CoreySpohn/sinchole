@@ -7,7 +7,7 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
-from hwoutils.kernels import i0_sqrt, kaiser_sinc
+from hwoutils.kernels import kaiser_bessel, kaiser_sinc
 from hwoutils.leaves import is_traced
 from hwoutils.numerics import round_up, split_host
 from hwoutils.precision import float_dtype, like
@@ -161,10 +161,11 @@ RAW_PROFILE = KernelProfile()
 class PrefilteredKernelProfile(AbstractKernelProfile):
     """Kaiser-Bessel bump read of coefficients filtered once at load.
 
-    The read sums ``taps`` coefficient images per axis with the bump weights of
-    ``bump``. The coefficients are the stored samples convolved, along both source
-    axes, with a deapodization filter of half-width ``filter_half_width`` designed
-    for the admitted band (see ``sinchole.prefilter``). The tap count is chosen
+    The read sums ``taps`` coefficient images per axis with the weights of
+    ``hwoutils.kernels.kaiser_bessel``. The coefficients are the stored samples
+    convolved, along both source axes, with a deapodization filter of half-width
+    ``filter_half_width`` designed for the admitted band (see
+    ``hwoutils.short_read``). The tap count is chosen
     when a delivery is loaded: the delivery itself always holds the raw samples.
     Odd tap counts center the stencil on the nearest node (halves round up), even
     counts on the cell that holds the query. The filter half-width (12 nodes at
@@ -416,33 +417,6 @@ def stencil(query, origin, spacing):
     return result.nodes, result.weights
 
 
-def bump(argument, taps, beta):
-    """Evaluate the Kaiser-Bessel bump of support ``taps``.
-
-    The bump is I0(beta * sqrt(1 - (2 u / taps)**2)) / I0(beta) for
-    abs(u) < taps / 2 and zero elsewhere, so it is cut at 1 / I0(beta) rather
-    than falling to zero: a read jumps by about that fraction where its stencil
-    moves to the next cell. It does not interpolate: reads apply it to
-    coefficients, never to raw samples, and do not reproduce a stored sample
-    exactly. Inactive lanes are sanitized before the square root so derivatives
-    stay finite.
-
-    Args:
-        argument: Distance from the query to each tap, in nodes.
-        taps: Support of the bump, in nodes.
-        beta: Kaiser-Bessel shape parameter; broadcastable against ``argument``.
-
-    Returns:
-        Bump values, shaped like ``argument``, equal to 1 at the center.
-    """
-    half = taps / 2.0
-    active = jnp.abs(argument) < half
-    inside = jnp.where(active, 1.0 - (argument / half) ** 2, like(1, argument))
-    # Integer beta would otherwise carry a float0 tangent into the JVP.
-    numerator = i0_sqrt(inside, jnp.asarray(beta, dtype=jnp.result_type(inside, beta)))
-    return jnp.where(active, numerator / jnp.i0(beta), like(0, argument))
-
-
 class Stencil(eqx.Module):
     """The taps of one read: per-axis nodes, weights and storage validity.
 
@@ -523,7 +497,7 @@ def stencil_at(profile, phase, first, size, reflected, beta, scale):
             raise ValueError(
                 "A prefiltered stencil needs the beta and scale of its design"
             )
-        weights_ = bump(argument, profile.taps, beta[:, None]) / scale[:, None]
+        weights_ = kaiser_bessel(argument, profile.taps, beta[:, None]) / scale[:, None]
     else:
         weights_ = weights(argument)
     if size is None:

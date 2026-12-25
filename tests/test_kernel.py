@@ -17,7 +17,6 @@ from jax.test_util import check_grads
 
 from sinchole.kernel import (
     KernelProfile,
-    bump,
     exact_quotient_floor_v1,
     flush_subnormal,
     read_stencil,
@@ -72,19 +71,6 @@ def test_flush_signed_zero(precision):
     np.testing.assert_array_equal(
         jax.lax.bitcast_convert_type(zeros, integer), [0, sign, 0, sign]
     )
-
-
-def test_bump_edge_curvature(precision):
-    """Check the curvature just inside the cutoff.
-
-    Reference: differentiate sum(s**k / k!**2) / I0(12) twice in 72-digit
-    arithmetic at s = 36 * (1 - (a/4)**2). Allow 32 ulps for normalization.
-    """
-    offset, expected = 4 - 1e-12, 0.00831181700796027
-    curvature = jax.vmap(jax.grad(jax.grad(bump)), in_axes=(0, None, None))
-    actual = curvature(jnp.array([offset, 4.0, 4.5]), 8, 12)
-    np.testing.assert_array_max_ulp(actual[0], precision.type(expected), maxulp=32)
-    np.testing.assert_array_equal(actual[1:], 0.0)
 
 
 @pytest.mark.medium(reason="second-order forward and reverse stencil checks")
@@ -219,21 +205,6 @@ def test_reader_at_cell_edge(quadrant_reader):
     check_grads(
         adjacent_weight,
         (jnp.array([-0.0, 0.0]),),
-        order=2,
-        modes=("fwd", "rev"),
-        eps=step,
-        rtol=tol,
-        atol=tol,
-    )
-
-
-@pytest.mark.medium(reason="joint bump offset and shape curvature")
-def test_bump_gradients():
-    """A smooth interior point exercises beta as well as the offset."""
-    step, tol = 1e-4, 1e-6
-    check_grads(
-        lambda x, beta: bump(x, 8, beta),
-        (jnp.array(0.75), jnp.array(12.0)),
         order=2,
         modes=("fwd", "rev"),
         eps=step,
