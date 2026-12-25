@@ -317,7 +317,8 @@ rows are not refused by admission and are reported with the files instead.
 * - 7
   - Interior checks: images between nodes, in the same frame, state and
     units
-  - none (evidence only)
+  - none at admission, but `yippy-sinc validate` fails above $10^{-5}$ of the
+    local peak
   - {ref}`Step 1 <recipe-positions>`
 * - 8
   - Convergence at refined settings, and float32 against float64 storage

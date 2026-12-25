@@ -1,22 +1,19 @@
 # Roadmap
 
-The sinchole library grows by adding readers, products and evidence beside the version
-0.1 interfaces rather than by changing them. Each stage below says what it
-unlocks for a user and what stays fixed, so code written against version 0.1
-keeps working. The order reflects dependencies, not dates.
+The sinchole library grows by adding readers, products and evidence beside the
+readers of today rather than by changing them. Each stage below says what it
+unlocks for a user. The order reflects dependencies, not dates.
 
-:::{admonition} Only version 0.1 exists
+:::{admonition} Only the first stage exists
 :class: warning
 
-The stages Next, Then and Later are aspirational, apart from the release
-hardening marked done under Next. They are directions the
+The stages Next, Then and Later are aspirational. They are directions the
 design leaves room for, not commitments, and none has a date or an owner.
-Version 0.1 is the one stage that is built.
 :::
 
-## Version 0.1: sampled intensity grids (now)
+## Now: sampled intensity grids
 
-Version 0.1 reads off-axis planet intensity images from a regular grid of
+The library reads off-axis planet intensity images from a regular grid of
 propagated PSFs (the nodes of {doc}`foundations/sinc-interpolation`), either a
 complete signed rectangle or a positive quadrant with a declared and checked
 two-axis mirror symmetry. Admission checks the geometry, the declared physical
@@ -39,8 +36,6 @@ unqualified.
 
 ## Next (aspirational): broader qualification
 
-- **Release hardening (done).** Version 0.1.0 is on PyPI, continuous
-  integration tests the lowest supported dependency versions, and yippy installs sinchole for sampled-intensity reads.
 - **More cells and designs.** Qualify additional cells of the APLC grid and
   other coronagraph families, such as hybrid Lyot and vortex designs, against
   independent propagations. The comparison method on {doc}`validation`
@@ -71,7 +66,7 @@ unqualified.
 
 ## Later (aspirational): error certificates and field tables
 
-- **Error certificates.** Version 0.1 reports every error bound as unknown.
+- **Error certificates.** Every error bound is reported as unknown today.
   A certificate replaces "unknown" with
   an audited bound that holds under stated conditions (the declared premises):
   a ledger, meaning a list of every error term (truncation, storage precision,
@@ -90,11 +85,11 @@ unqualified.
 
 ## What stays fixed
 
-Every stage above adds modules, readers and receipt fields. The version 0.1
+Every stage above adds modules, readers and receipt fields. Before version 1.0 the
 names and signatures (`admit_grid`, `Interpolator`,
-`read_batch`, `require_read`, the reason bits and statuses, all in
-{doc}`autoapi/index`) keep their meaning, existing
-reads keep their numerical profile, and a missing input still refuses rather
-than being filled in.
+`read_batch`, `require_read`, all in {doc}`autoapi/index`) may still change, as they
+did in version 0.2. The reason bits keep their meaning, a kernel profile keeps
+its arithmetic under its name, and a missing input refuses rather than being
+filled in.
 
 Next: {doc}`autoapi/index`.

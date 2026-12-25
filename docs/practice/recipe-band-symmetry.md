@@ -51,14 +51,14 @@ def tex(value, digits=2):
 (recipe-band)=
 ## Step 4: How do you deliver a filter with tails?
 
-Version 0.1 delivers wavelengths as monochromatic planes. The `planes` list
+A delivery holds its wavelengths as monochromatic planes. The `planes` list
 runs from the longest to the shortest wavelength, each plane has its own
 cube, offsets, checks and mirror checks, and one `--product` is read at a
 time ([planes][schema-planes]). The lattice and the pixel scale are single
 values in $\lambda_0/D$ for the whole delivery, so every plane is propagated
 at the same angular positions on the same angular frame, and the
-$\lambda_0/D$ grid is not rescaled with wavelength. The yippy parser of version
-0.1 requires every plane to be monochromatic, so a band-mean plane is not
+$\lambda_0/D$ grid is not rescaled with wavelength. The yippy parser
+requires every plane to be monochromatic, so a band-mean plane is not
 supported and a band product is assembled from the planes after the read.
 
 The sampling limit is set by the shortest contributing wavelength, because
@@ -143,7 +143,7 @@ conjugation. The table applies this to the common families.
     with no mirror
   - None gives both mirrors. With a complex mask, conjugation fails even for
     the point inversion $I(-x;-s)=I(x;s)$, as the both-negative residual in the
-    toy cell below shows. Version 0.1 uses neither
+    toy cell below shows. The library uses neither
   - Full grid
 ```
 
@@ -182,7 +182,7 @@ mirror maps one handedness to the other and the check fails.
 
 The two circular polarizations see opposite charges, so polarization channels
 are checked one channel at a time, and an unpolarized sum can be symmetric while
-each channel is not. Version 0.1 has no polarization axis in the schema.
+each channel is not. The schema has no polarization axis.
 
 ### Does a complex mask really break the quadrant?
 

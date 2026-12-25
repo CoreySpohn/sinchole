@@ -336,8 +336,7 @@ tone error
   and query positions. The receipt records it; it is not an error bound.
 
 unknown bound
-: Version 0.1 has no error bound for any read, and says so with
-  `BOUND_UNKNOWN`.
+: No read has an error bound, and every read says so with `BOUND_UNKNOWN`.
 
 weight
 : The multiplier $\operatorname{sinc}(t-n)$, or in sinchole the Kaiser-sinc
@@ -345,8 +344,6 @@ weight
   read is the sum of every tap's sample times its weight. Weights alternate in
   sign, so some samples count negatively. See
   {doc}`../foundations/sinc-interpolation`.
-
-Next: {doc}`../viz`.
 
 window
 : A smooth taper multiplied into the cut sinc so its weights fall toward zero
@@ -359,3 +356,5 @@ worst-tone error
 YIP
 : Yield input package: yippy's legacy directory of FITS and CSV files
   describing a coronagraph. See {doc}`../practice/yippy`.
+
+Next: {doc}`../viz`.

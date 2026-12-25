@@ -219,7 +219,7 @@ as given.
 `PixelGrid`
 : Detector shape, center in pixels, pixel basis in $\lambda_0/D$ (square and
   axis-aligned for quadrant grids). The product carries an optixstuff `Measure`.
-  A delivery of centre samples decodes to `Measure.density("grid")`. Cell
+  A delivery of center samples decodes to `Measure.density("grid")`. Cell
   integrals and means decode to `Measure.integral()`. The reader preserves
   the declared measure. A quadrant
   needs its center at `((nx - 1)/2, (ny - 1)/2)`, and any other center is
@@ -272,7 +272,7 @@ and a source identifier.
 
 The evidence code says who stands behind a premise. Code 1 means designer
 declared and code 2 means externally established, and sinchole accepts either
-for a premise, but the yippy parser of version 0.1 rejects code 2, so a
+for a premise, but the yippy parser rejects code 2, so a
 delivery uses code 1 with a `source_id` that names where the statement is
 argued. A code outside 1 and 2, such as 0 for unknown, refuses admission with
 `METADATA_MISSING`. A premise declared false refuses with the reason in the

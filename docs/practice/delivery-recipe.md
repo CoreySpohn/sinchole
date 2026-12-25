@@ -122,9 +122,9 @@ off every node, so that it is a true between-node read.
 The mirror checks are the images propagated directly at negative positions.
 Each is a counterpart of a stored base node, and the figure shows where the
 eight bases sit on the starter lattice. Look at the labeled cyan nodes: one
-is near the origin, where the occulter edge sits, two are on the axes, three
-are beside or at the corner of the served cell, and two are the outermost
-stored column and row.
+is next to the origin, two are on the axes, three are in the last column or row
+of nodes inside the served region, and two are in the outermost stored column and
+row.
 
 ```{code-cell} python
 :tags: [hide-input]

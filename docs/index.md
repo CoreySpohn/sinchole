@@ -124,7 +124,7 @@ percent here and {glue:text}`blend_worst` percent at worst of the
 :::{admonition} Who can use this today
 :class: note
 
-- **Monochromatic, off-axis products only.** Version 0.1 reads planet PSFs at
+- **Monochromatic, off-axis products only.** A read returns a planet PSF at
   one wavelength. Stellar and sky products stay with yippy, and band-mean
   products are declared but not yet demonstrated.
 - **One real delivery exists.** The evidence is one design (the public
@@ -169,13 +169,13 @@ grid twice).
 :::
 
 :::{grid-item-card} You want to know what it does not do
-Version 0.1 does not certify accuracy: error bounds are reported as
+No read has certified accuracy: error bounds are reported as
 unknown, and empirical checks are evidence, not bounds. See
 {doc}`practice/admission` and the {doc}`roadmap`.
 :::
 ::::
 
-## What version 0.1 does
+## What does sinchole do?
 
 ```{mermaid}
 flowchart LR

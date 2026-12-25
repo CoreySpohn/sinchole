@@ -94,9 +94,9 @@ starter node is at radius $\sqrt{9.88^2+11.4^2}=15.08\,\lambda_0/D$ and the
 frame half-width is $64\times0.25=16$, so every planet core falls inside the
 frame. A smaller frame is allowed, because the parser fixes no minimum, but
 sources whose cores fall outside it must still return their in-frame wings.
-Choose $N\ge2R_{\rm node}/\text{PIXSCALE}$ with $R_{\rm node}$ the farthest
-node radius if downstream use needs every core. For the starter that is
-$N\ge120.6$, so the 128 pixels satisfy it and any $N$ from 121 up would.
+If downstream use needs every core, choose $N\ge2(s+1)/\text{PIXSCALE}$, with $s$
+the largest node coordinate along either axis and 1 $\lambda_0/D$ for the radius of
+the core. For the starter $s=11.4$, so any $N$ from 100 up would do.
 
 ### How do you test the position of the star against the sky?
 
@@ -344,8 +344,8 @@ peak on this core. Doubling $s$ cuts the difference by a factor of
 $s=4$. Choose $s$ so that the difference is well below the interior acceptance
 level of {glue}`level` of the local peak. The level is recommended in
 {doc}`recipe-check-send` because the clean starter's worst interior check reads
-{glue}`starter_worst`, and a toy core like this one would need an $s$ above 4 to
-get there. Confirm the choice with the factor-two refinement that step 6 asks
+{glue}`starter_worst`. The difference falls about as $1/s^2$, so a toy core like
+this one would need an $s$ far above 4 to get there. Confirm the choice with the factor-two refinement that step 6 asks
 for.
 
 If the propagator reports an unocculted-peak image instead, the other
@@ -353,8 +353,8 @@ accepted reference is `unocculted_peak`, with a positive `photon_conversion`
 per plane that is the same for every source position. A conversion that
 varies with position breaks the band limit
 ({doc}`../theory/band-limits`). Never normalize an image to its own sum or
-peak. For a point-sampled delivery, store the centre density times the cell area and
-declare `sample_kind: point`. The reader recovers the centre density.
+peak. For a point-sampled delivery, store the center density times the cell area and
+declare `sample_kind: point`. The reader recovers the center density.
 
 ### What does the diameter convention change?
 
@@ -410,7 +410,7 @@ Every image sits in one frame with the star at $((n_x-1)/2,\,(n_y-1)/2)$, and
 a fiducial source at a known position must land where the sky puts it, because
 admission tests that the images agree with each other and a consistent error
 agrees with itself. The pixel response and sampling declaration determine whether to
-store a centre sample, a mean or an integral. Supersampling in the propagator
+store a center sample, a mean or an integral. Supersampling in the propagator
 approximates the latter two for a uniform square pixel. The next page handles the filter and the
 symmetry argument.
 

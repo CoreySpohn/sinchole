@@ -173,7 +173,7 @@ the planet moves. At pupil position $u$ the contribution is a cosine in the
 planet position $s$ with frequency $\sigma u$ cycles per $\lambda_0/D$, exactly the
 kind of cosine that the foundations page added up to build curves. The figure
 takes three points along $u_x$ at $\sigma=1$. Look at the three cosines: the
-point at the centre does not oscillate at all, and the point at the edge of the
+point at the center does not oscillate at all, and the point at the edge of the
 pupil, $u=0.5$, oscillates fastest.
 
 ```{code-cell} python

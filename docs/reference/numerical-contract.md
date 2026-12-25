@@ -8,7 +8,7 @@ mystnb:
 
 # Numerical contract
 
-This page states exactly what a version 0.1 read computes and which inputs
+This page states exactly what a read computes and which inputs
 admission accepts. The theory pages explain why, and this page is the
 specification a test or a downstream library can rely on.
 

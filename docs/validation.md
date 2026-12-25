@@ -136,8 +136,9 @@ delivery from its manifest, admits it with sinchole and writes
 :width: 100%
 
 Look at the two right panels, each on its own color scale: the labels give the
-largest error over the local peak (about a millionth for sinchole, a few
-hundredths for the blend). The sinchole residual has no structure at the planet
+largest error over the local peak in the whole image (about a millionth for
+sinchole, a few hundredths for the blend). The largest sinchole error lies outside
+the crop shown here. Its residual has no structure at the planet
 core, while the blend residual is a dipole there. The scales differ by several
 orders of magnitude, so a residual of the blend's size would fill the
 sinchole panel with color.
@@ -225,7 +226,7 @@ display(Markdown(bin_tables(q, "blend", radii)))
 ```
 
 ```{figure} _static/validation/qualification_radius.png
-:alt: Three panels of relative read error against source radius, one per metric. The sinchole points sit in a thin horizontal band from about 1e-7 to 1e-5 in every panel, and the blend points sit several orders of magnitude higher, with a spread of about a decade.
+:alt: Three panels of relative read error against source radius, one per metric. Most sinchole points lie between 3e-7 and 7e-6 in the first two panels and between 1e-10 and 2e-8 in the core flux panel. The blend points sit about five decades higher in the first two panels and seven in the third.
 :width: 100%
 
 Look at the vertical gap between the two clouds in each panel. The cyan
@@ -250,9 +251,7 @@ on_node = [
 display(Markdown(
     f"{len(on_node)} of the reads lie within {0.01 * H:.4f} $\\lambda_0/D$ (one hundredth of a "
     "node spacing) of a node. A read exactly on a node returns that node, so both methods are "
-    "nearly exact there, and these are the lowest point of each cloud in the figure. The "
-    "separation between the clouds does not depend on the metric or the radius, but it does "
-    "depend on how far the read lies from a node."
+    "nearly exact there, and these are the lowest points of each cloud in the first two panels."
 ))
 ```
 
@@ -326,7 +325,7 @@ that smooth change, and the finely sampled exact propagation shows the same
 error without any such scatter.
 
 ```{figure} _static/validation/floor_diagnosis.png
-:alt: Two panels of one-axis read error against source position, along x on the left and along y on the right. The cyan curve, error over each pixel's brightest stored value, is near 4 times 10^-7 below a source position of about 1.5, then climbs to about 6 times 10^-6 at the edge of the shaded cell. The pink curve, error over each pixel's peak response, stays flat near 4 times 10^-7 everywhere.
+:alt: Two panels of one-axis read error against source position, along x on the left and along y on the right. The cyan curve, error over each pixel's brightest stored value, is near 4 times 10^-7 up to a source position of about 1.5 along x and 4 along y, then climbs to about 6 times 10^-6 at the edge of the shaded cell. The pink curve, error over each pixel's peak response, stays flat near 4 times 10^-7 everywhere.
 :width: 100%
 
 Follow the cyan curve into the shaded cell (the declared served cell along each

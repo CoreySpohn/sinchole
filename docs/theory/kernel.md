@@ -133,7 +133,7 @@ they nearly cancel and the cut leaves an error near
 {glue:text}`k_first_dropped_pct` percent, the size measured on the foundations
 page. To lose less, the weights must already be small where the cut falls.
 
-A smooth function that is 1 at the centre and falls close to zero at the edge,
+A smooth function that is 1 at the center and falls close to zero at the edge,
 multiplied into the sinc, does that. Such a function is called a **window**.
 
 ## How small can a window make the weights at the edge?
@@ -303,13 +303,13 @@ so $\beta=12$ gives $A\approx{}$ {glue:text}`k_atten` dB, an amplitude ratio nea
 {glue}`k_est_floor`, close to the edge-weight estimate. His length rule,
 $N-1=(A-8)/(2.285\,\Delta\omega)$, gives the width of the transition between
 passing and rejecting frequencies for $N=32$ taps: {glue:text}`k_trans` cycles
-per sample. The transition is centred on the Nyquist limit, so the flat part ends
+per sample. The transition is centered on the Nyquist limit, so the flat part ends
 half a transition below it, at about {glue:text}`k_edge_est` cycles per sample,
 which is $\rho\approx{}$ {glue:text}`k_rho_est`.
 
 Kaiser derived both rules empirically for finite impulse response filters
 (Kaiser 1974, and Oppenheim and Schafer, *Discrete-Time Signal Processing*,
-section 7.6). They apply because interpolating at a fractional offset is
+section 7.5). They apply because interpolating at a fractional offset is
 filtering with a shifted kernel, and the in-band ripple of that filter is the
 error plotted above. The rules are approximations, and the measured curve is the
 evidence.

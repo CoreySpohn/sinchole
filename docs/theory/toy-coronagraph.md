@@ -140,7 +140,7 @@ the planet crosses a region where the image changes shape, not only position.
 ## What does one detector pixel see as the planet crosses?
 
 Pick one detector pixel to watch, the yellow square in panel 4. It is the pixel
-whose centre, ({glue:text}`t_probe_x`, {glue:text}`t_probe_y`) $\lambda_0/D$, is
+whose center, ({glue:text}`t_probe_x`, {glue:text}`t_probe_y`) $\lambda_0/D$, is
 nearest $(3.1,\,0.6)$, outside the occulter, where the planet's core is bright
 when it arrives. The planet moves along the pink line, from left to right at
 $s_y={}$ {glue:text}`t_path_y`, and the pixel's brightness is recorded at every

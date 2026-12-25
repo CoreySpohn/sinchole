@@ -199,8 +199,8 @@ image together with its status. A read returns its image whenever the grid was
 admitted and the position is permitted. It attaches no error bound.
 
 One reason bit appears even on this accepted read. `BOUND_UNKNOWN` is set on
-every read in version 0.1, accepted or not, because no certified bound exists
-yet ({doc}`admission` explains why). It is a standing note that the read is
+every read, accepted or not, because no certified bound exists
+({doc}`admission` explains why). It is a standing note that the read is
 measured rather than certified. The flag to act on is `accepted`. The
 comparison below is how to judge the read.
 

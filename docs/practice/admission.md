@@ -13,8 +13,7 @@ images, and each one is wrong by an amount nobody checks. Admission exists to
 catch that before the first read, and every read checks its own position
 too. Both report what went wrong as named reason bits. This page asks how
 the library decides from the spacing alone that a delivery is unusable, what
-it says when it refuses, and why version 0.1 reports every error bound as
-unknown.
+it says when it refuses, and why every error bound is reported as unknown.
 
 :::{admonition} The question of this page
 :class: important
@@ -227,7 +226,7 @@ several reasons at once, and `sc.reason_names(bits)` lists them.
 ```{code-cell} python
 :tags: [remove-input]
 R = {
-    "LAYOUT_UNSUPPORTED": ("admission", "Lattice spacing or origin outside 1e-6 to 1e6, or a reflection kind that version 0.1 does not know", "Use a supported layout and values in range"),
+    "LAYOUT_UNSUPPORTED": ("admission", "Lattice spacing or origin outside 1e-6 to 1e6, or a reflection kind that sinchole does not know", "Use a supported layout and values in range"),
     "GRID_INCOMPLETE": ("admission", "Node indices are missing from the declared rectangle", "Deliver the complete rectangle"),
     "GRID_DUPLICATE": ("admission", "A node index appears twice", "Deliver each node once"),
     "GRID_NONUNIFORM": ("admission", "Offsets disagree with the declared lattice beyond four ULPs, the origin or spacing is not finite and positive, or a quadrant grid does not start at zero", "Check the coordinate conversion, or pass `offset_original_dtype`"),
@@ -245,7 +244,7 @@ R = {
     "MEMORY_LIMIT": ("admission", "An allocation estimate exceeds the `MemoryBudget`", "Raise the ceilings or tile reads more finely"),
     "NONFINITE_QUERY": ("read", "The query position is NaN or infinite", "Pass a finite position"),
     "PRODUCT_UNAVAILABLE": ("read", "The product index is not in the delivery", "Use an index the delivery has"),
-    "BOUND_UNKNOWN": ("read", "No error bound exists. Version 0.1 sets it on every read, accepted or not", "Nothing to fix"),
+    "BOUND_UNKNOWN": ("read", "No error bound exists. Set on every read, accepted or not", "Nothing to fix"),
     "FALLBACK_USED": ("reserved", "Set by yippy when a read fell back to blend, never by sinchole", "Informational"),
     "EMPIRICAL_ONLY": ("read", "The only accuracy evidence is the finite set of empirical checks. Set whenever checks exist", "Informational"),
     "SYMMETRY_CHECK_FAILED": ("admission", "A mirror or axis residual exceeds its tolerance (at most $10^{-6}$) of the local peak", "The optics are not mirror symmetric at that level, so deliver a full signed grid"),
@@ -326,7 +325,7 @@ flowchart TD
    looser than $10^{-6}$, every mirror residual and every axis-invariance
    check, computed from the images. These run only if no earlier reason was
    found.
-5. **Empirical interior checks.** If a `CheckSet` is supplied, each check is
+4. **Empirical interior checks.** If a `CheckSet` is supplied, each check is
    read and its residual is recorded in the receipt. The residual never gates
    admission: a large one is evidence, not a refusal. Only a malformed
    check set (non-finite values, missing identifiers) or a check position the
@@ -370,7 +369,7 @@ supplied no `CheckSet`. The other recorded evidence is the interior
 residuals (`empirical_local_peak`, `empirical_absolute`) when checks exist.
 The function `sinchole.viz.plot_check_residuals` draws the evidence fields.
 
-## Why does version 0.1 report every error bound as unknown?
+## Why is every error bound reported as unknown?
 
 A read returns the image whenever the grid was admitted and the query is
 served, and sets `BOUND_UNKNOWN`. That is not a claim that the error is
@@ -380,7 +379,7 @@ The interior and mirror checks in the receipt are evidence
 about the delivered model at specific positions, and the comparisons on
 {doc}`first-read` and {doc}`../validation` show what that evidence looks
 like, but neither is a bound at other positions. A bound requires an error
-model that can certify every term of the error budget, which version 0.1 does
+model that can certify every term of the error budget, which sinchole does
 not have. The {doc}`../roadmap` describes the certificates that will change
 this.
 
@@ -396,7 +395,7 @@ give and in what order, and what it leaves unsaid. The answers, filled in:
   that apply.
 - **Order:** admission checks the memory budget first, then semantic checks,
   then symmetry, then interior checks, as in the flowchart.
-- **Unsaid:** version 0.1 reads without a certified bound, so the receipt's
+- **Unsaid:** reads carry no certified bound, so the receipt's
   checks are evidence and never a bound.
 
 A delivery that passes is the designer's job to build, which the next page

@@ -284,7 +284,8 @@ print(f"largest difference from the summed reads: "
 ```
 
 The render equals the flux-weighted sum of the 40 reads to rounding. Like a
-single read, it sums in float64 whatever the dtype of the samples, unless it
+single read under JAX's 64-bit mode, it sums in float64 whatever the dtype of the
+samples, unless it
 is built with `accumulate="storage"`, which contracts a float32 table in
 float32 at about twice the speed.
 
@@ -302,8 +303,8 @@ float32 at about twice the speed.
   to {glue}`p_worst` of the local peak at worst over 40 positions.
 - The tap count is chosen at load, and the receipt records the design that was
   built.
-- The grid must be sampled at $\rho\le0.64$, and reads within 6 nodes plus
-  half a stencil of a table end are refused.
+- The grid must be sampled at $\rho\le0.64$, and reads closer than 8.5 node
+  spacings (7 taps) or 9 (8 taps) to the outermost stored node are refused.
 - The evidence a read carries is unchanged: sampling admitted, bound unknown.
 - A scene of many sources renders as one contraction over the nodes it
   touches, equal to the sum of its reads.

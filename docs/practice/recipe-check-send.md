@@ -68,7 +68,7 @@ assert report.passed
 
 The numbers a passing run reports on the starter come from the committed
 validation data, which the cell reads. The first is the time sinchole's
-admission takes, the second the largest sampling margin on each axis, which
+admission takes, the second the oversampling factor $\rho$ on each axis, which
 {doc}`designers` derived, and the rest are the worst and median interior check
 and the largest axis residual.
 
@@ -111,12 +111,13 @@ peak. The summary lines mean the following.
   - the sinchole refusal names, `none` when admitted
   - see the refusals below
 * - `rho (x, y)`
-  - occupancy per axis against the 0.76 limit
+  - oversampling factor per axis against the 0.76 limit
   - recompute the spacing from the shortest wavelength and the widest support
 * - `interior checks`
   - worst and median residual of the read against direct propagation, as a
     fraction of the local peak
-  - above $10^{-5}$ means a frame, normalization or convergence fault
+  - above $10^{-5}$ the run fails (`--level` changes the level), which points to
+    a frame, normalization or convergence fault
 * - `mirror checks`, `axis images`
   - negative-position images against the flipped stored images, and each
     stored axis image against its own flip, limit $10^{-6}$
@@ -136,7 +137,7 @@ The refusals that a first delivery meets, and the repair for each:
 - `KERNEL_MARGIN_FAIL`: $\rho$ is above 0.76. The shortest wavelength is
   shorter than declared, or the support is wider than declared. Replan.
 - `METADATA_MISSING`: a premise, the support evidence or the sampling
-  wavelength is unset. Evidence code 2 is not accepted in version 0.1, so
+  wavelength is unset. Evidence code 2 is not accepted, so
   declare each premise with code 1 and a `source_id`
   ({doc}`declarations` lists the six premises).
 - `SYMMETRY_CHECK_FAILED`: a mirror residual is above $10^{-6}$. Test the

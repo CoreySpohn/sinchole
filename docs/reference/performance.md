@@ -10,7 +10,7 @@ mystnb:
 
 A coronagraph yield code asks for a planet image at every orbit step of every
 trial, so the cost of one read decides whether reading between grid nodes is
-affordable. This page reports what version 0.1 costs for the physicaloptix
+affordable. This page reports what a read costs for the physicaloptix
 starter delivery on one laptop CPU, what a batch of $10^4$ positions costs,
 and how that compares with yippy's current blend interpolation on the same
 positions. Every measured number comes from `docs/scripts/benchmark.py`, which
@@ -55,7 +55,7 @@ display(Markdown(
     f"after the reads), so treat the timings as upper bounds on an idle machine. The float32 and "
     f"float64 readers were timed in alternating rounds, and float64 came out faster here, "
     f"which is within what contention and memory traffic can do and is not a claim about the kernel.\n"
-    f"- GPU: untested. No GPU number exists for version 0.1."
+    f"- GPU: untested. No GPU number exists."
 ))
 ```
 

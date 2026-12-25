@@ -106,7 +106,7 @@ two one-dimensional weights, $w(t_x)\,w(t_y)$, the weight of its column times th
 weight of its row. A weight built this way is called **separable**. The
 32 columns and 32 rows make $32\times32=1024$ taps. The figure shows the column
 weights across the top, the row weights down the right, and their products in the
-centre as markers whose area is the size of the weight, for the query
+center as markers whose area is the size of the weight, for the query
 $(1.3,\,0.7)\,\lambda_0/D$ on a grid of nodes $0.38\,\lambda_0/D$ apart.
 
 ```{code-cell} python
@@ -146,9 +146,9 @@ glue("r_wmin", tex(np.abs(tap_weight).min()), display=False)
 num("r_wsum", f"{tap_weight.sum():.6f}")
 ```
 
-Look at how the centre is built from the two edges. The strongest column weight
+Look at how the center is built from the two edges. The strongest column weight
 and the strongest row weight multiply to the largest tap, {glue:text}`r_wmax`,
-and the weights alternate in sign along both edges, so the centre alternates in
+and the weights alternate in sign along both edges, so the center alternates in
 sign along both axes. The smallest of the {glue:text}`r_n_taps` weights is
 {glue}`r_wmin`, and all of them add to {glue:text}`r_wsum`.
 
@@ -243,7 +243,7 @@ clip(anim)
 ```
 
 In the clip, taps are counted from the largest weight outward. On the left each
-counted tap is a marker at its node, with area for its weight and colour for its
+counted tap is a marker at its node, with area for its weight and color for its
 sign, and the taps not yet counted are faint dots. On the right the running sum
 of weight times node value approaches the read value.
 
