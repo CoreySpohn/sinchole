@@ -158,12 +158,12 @@ mirrored row at negative $y$, and its right and top edges fall on the last
 stored column and row. The cyan dots are the stored nodes and the gray
 circles are the mirrored nodes that exist only by symmetry.
 
-The shaded square
+The shaded rectangle
 is the stencil coverage: the region where every read has a complete stencil
 among the stored and mirrored nodes, so reads are supported everywhere in it.
 The cell the delivery declares as served and qualifies,
 $3.8\le s_x<4.18$ and $5.32\le s_y<5.70$, is a small box at the cross, too
-small to see at this scale. A delivery may declare the whole shaded square, in
+small to see at this scale. A delivery may declare the whole shaded rectangle, in
 which case reads outside the small cell would be supported but unqualified.
 
 ```{code-cell} python

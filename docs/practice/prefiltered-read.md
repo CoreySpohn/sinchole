@@ -109,7 +109,8 @@ for taps in range(5, 11):
     print(f"{taps} taps: tone error {error:.1e}")
 ```
 
-Each extra tap buys a factor of six to eight. The default is
+Up to 8 taps, each extra one buys a factor of six to eight, and the next two about three
+each. The default is
 `sc.PrefilteredKernelProfile(taps=7)`, which this page uses.
 
 ## Does admission accept the grid for this profile?
@@ -248,8 +249,8 @@ both reasons are reported.
 - **Small steps where the stencil moves.** The bump is cut at a small nonzero
   value, $1/I_0(\beta)$, so a read changes by a step of about that size,
   relative to the local intensity scale, when the query crosses the point
-  where the stencil shifts by one node (about $10^{-6}$ for 7 taps and
-  $10^{-7}$ for 8). The step is inside the recorded tone error. The read is
+  where the stencil shifts by one node ($4\times10^{-6}$ for 7 taps and
+  $5\times10^{-7}$ for 8 at $\rho=0.64$, less for a denser grid). The step is inside the recorded tone error. The read is
   differentiable in position between those points.
 - **The samples are not kept.** The reader holds the coefficient images in
   place of the raw samples, in the same dtype, so its `grid.intensity` is the

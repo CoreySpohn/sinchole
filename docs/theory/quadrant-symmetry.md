@@ -469,8 +469,8 @@ tex("q_mirror_max", float(max(receipt.mirror_local_peak)))
 ```
 
 Admitted means every check passed. The three mirror residuals are at most
-{glue:text}`q_mirror_max`. Among the {glue:text}`q_n_axis` images on the two
-axes, {glue:text}`q_n_exact` equals its flip exactly, an accident of
+{glue:text}`q_mirror_max`. Of the {glue:text}`q_n_axis` images on the two
+axes, {glue:text}`q_n_exact` equal their flips exactly, a number that is an accident of
 rounding. The other {glue:text}`q_n_rest` differ from their flips by at most
 {glue:text}`q_axis_worst`, which is rounding too, and each passes on the
 relative residual. For the toy every residual sits at the level of float64

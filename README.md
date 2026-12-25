@@ -216,7 +216,7 @@ quadrants).
 band, bump shape, sampled worst tone errors and sample gain (the largest
 absolute weight sum a read puts on the samples of one axis). Those figures are
 sampled maxima for the kernel, not error bounds: no read has one. The bump is cut at a small nonzero
-value, so a read steps by about `1/I0(beta)` of the local scale (about 1e-6
+value, so a read steps by about `1/I0(beta)` of the local scale (at most 4e-6
 for 7 taps) where its stencil moves by one node. The reader keeps the
 coefficients in place of the samples (its `grid.stored` is
 `"prefiltered_coefficients"`), so resident memory stays at one table.
