@@ -214,7 +214,7 @@ def judge_checks(
         if not mirror:
             failures.append("no mirror checks were compared")
         elif not all(math.isfinite(v) and v <= mirror_tolerance for v in mirror):
-            worst = max((v for v in mirror if math.isfinite(v)), default=math.nan)
+            worst = max(mirror, key=lambda v: math.inf if math.isnan(v) else v)
             failures.append(
                 f"mirror residual {worst:.3e} exceeds {mirror_tolerance:.3g}"
             )
