@@ -12,7 +12,7 @@ from hwoutils.leaves import is_traced
 from hwoutils.numerics import round_up, split_host
 from hwoutils.precision import float_dtype, like
 
-from sinchole._types import Boolean
+from sinchole._types import Boolean, check_array
 
 # Stored nodes a prefiltered read needs beyond its outermost tap on each side.
 PREFILTER_HALO = 6
@@ -250,7 +250,12 @@ def flush_subnormal(value):
 
     Returns:
         The array with each subnormal replaced by a zero of the same sign.
+
+    Raises:
+        TypeError: If the array holds no floats. The bits of a whole number would all
+            read as subnormal, and each number as zero.
     """
+    check_array(value, value.shape, (jnp.float32, jnp.float64), name="a coordinate")
     if value.dtype == jnp.float32:
         integer, fraction, exponent_mask = jnp.int32, 23, 0xFF
     else:

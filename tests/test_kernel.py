@@ -58,6 +58,8 @@ def test_floor_edge_list():
         np.testing.assert_array_equal(
             fn(values, jnp.array(0.0), jnp.array(0.38)), expected
         )
+    with pytest.raises(TypeError, match="a coordinate must have dtype"):
+        exact_quotient_floor_v1(jnp.array(2), 0.0, 0.25)  # it gave node 0, not 8
 
 
 def test_flush_signed_zero(precision):
