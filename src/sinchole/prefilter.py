@@ -162,8 +162,13 @@ def design_axis(taps, filter_half_width, band, size, reflected, cells=None):
                 float(np.max(np.where(covered, error, 0.0))),
                 float(np.max(np.where(covered, l1, 0.0))),
             )
-            if all(side == (filter_half_width,) * 2 for side in pattern):
-                interior = max(interior, worst[key][0])
+            # Spare columns for the other half-cell are not part of a read.
+            full = (base + first >= low + filter_half_width) & (
+                base + first + taps - 1 <= high - filter_half_width
+            )
+            interior = max(
+                interior, float(np.max(np.where(full & covered, error, 0.0)))
+            )
         gain = max(gain, worst[key][1])
     tone_error = max((value[0] for value in worst.values()), default=math.inf)
     if reflected:

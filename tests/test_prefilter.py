@@ -89,6 +89,13 @@ def test_design_figures_at_reference_band(taps, half_width, tone, beta, filter_l
     design = design_axis(taps, half_width, 0.3, 45, False, (20, 24))
     np.testing.assert_allclose(design.interior_tone_error, tone, rtol=2e-2)
     np.testing.assert_allclose(design.tone_error, tone, rtol=2e-2)
+    # With even taps exactly one cell can have every filter at full width.
+    if taps % 2 == 0:
+        narrow = design_axis(taps, half_width, 0.32, 2 * half_width + taps, False)
+        wide = design_axis(taps, half_width, 0.32, 64, False, (31, 31))
+        np.testing.assert_allclose(
+            narrow.interior_tone_error, wide.tone_error, rtol=2e-2
+        )
     np.testing.assert_allclose(design.beta, beta, rtol=1e-3)
     np.testing.assert_allclose(np.sum(np.abs(design.direct[22])), filter_l1, rtol=1e-2)
 
