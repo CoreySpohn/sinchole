@@ -2,8 +2,8 @@
 # commit whatever version bounds other packages declare (a breaking change waiting for its
 # release tag reports the old major version). Move a pin deliberately; drop it once PyPI covers it.
 hwoutils @ git+https://github.com/CoreySpohn/hwoutils@2f7ca161117b81df176df31c8ddee18cc2b088d5
-orbix @ git+https://github.com/CoreySpohn/orbix@d38676cff5f3a4bb5cde61fb2deb3083adfd179e
-priorities @ git+https://github.com/CoreySpohn/priorities@349efd0cf1215ecd463134df1a7e1580a9636474
-optixstuff @ git+https://github.com/CoreySpohn/optixstuff@79a3339603da8185f71b6528c51b3c7a5352a012
-yippy @ git+https://github.com/HabitableWorldsObservatory/yippy@ccb42c831f1bd5a48b8144e9e169265287750931
-physicaloptix @ git+https://github.com/CoreySpohn/physicaloptix@0ef23c543f7971da5e86f8be0c708e7819d88e6d
+orbix @ git+https://github.com/CoreySpohn/orbix@f2392fffbaed46eb23924110d74927fe4e163c13
+priorities @ git+https://github.com/CoreySpohn/priorities@2eb544f6e12555a34526b69c95d0537f10a41829
+optixstuff @ git+https://github.com/CoreySpohn/optixstuff@2d70d4ecffba6c4d900aade2c1d83dc52f5d48d3
+yippy @ git+https://github.com/HabitableWorldsObservatory/yippy@6d6061161a3a1722dbfb666da9f820a69572561b
+physicaloptix @ git+https://github.com/CoreySpohn/physicaloptix@d40c83fb5da30dabc2fdcc5ec16bd797e2218928
