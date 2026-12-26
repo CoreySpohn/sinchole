@@ -85,7 +85,8 @@ class SceneRenderer(AbstractSceneOperator):
             shape (n_nodes, 2) as (row, column).
         product_index: Index of the one product this renderer serves.
         margin_nodes: Lattice nodes added around the touched set.
-        scale: Constant multiplied into every rendered image.
+        scale: Constant that ``render`` multiplies into its image. ``render_raster``
+            leaves it out and gives delivered units.
     """
 
     reader: PrefilteredReader
