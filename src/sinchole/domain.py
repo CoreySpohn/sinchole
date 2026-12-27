@@ -7,7 +7,7 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
-from hwoutils.numerics import round_up
+from hwoutils.numerics import round_up, roundoff
 from hwoutils.precision import like
 
 from sinchole._types import check_static
@@ -95,111 +95,48 @@ class Domain(eqx.Module):
     def contains(self, source_xy_lod):
         """Test original signed coordinates after explicit subnormal flushing.
 
+        Within a few ulps of either radius, rounding can put a point on either side.
+
         Args:
-            source_xy_lod: Query source coordinate (x, y), in lambda/D.
+            source_xy_lod: Query coordinates (..., 2) in lambda/D, ordered (x, y).
 
         Returns:
-            Scalar boolean, True if the query is inside the domain.
+            One boolean per query, True inside the domain.
         """
-        if array_namespace(source_xy_lod) is np:
-            return self._contains_host(source_xy_lod)
-        if source_xy_lod.ndim > 1:
-            return jax.vmap(self.contains)(source_xy_lod.reshape(-1, 2)).reshape(
-                source_xy_lod.shape[:-1]
-            )
-        query = flush_subnormal(jax.lax.stop_gradient(source_xy_lod))
-        if query.dtype == jnp.float64:
-            if self.kind == "annulus":
-                # Match host rounding at a radius even when XLA can fuse the sum.
-                squares = jax.lax.optimization_barrier(query**2)
-                return self._within_radii(jnp.sum(squares), xp=jnp)
-            lower, upper = self.limits_xy_lod
-            high = query <= upper if self.boundary == "closed" else query < upper
-            return jnp.all((query >= lower) & high)
-        if self.kind == "box":
-            lower, upper = self.limits_xy_lod
-            # Round a boundary toward the first allowed representable value.
-            # This preserves membership for the same represented query.
-            low = query >= like(round_up(lower), query)
-            if self.boundary == "closed":
-                high = query <= like(-round_up(-upper), query)
-            else:
-                high = query < like(round_up(upper), query)
-            return jnp.all(low & high)
-        lower, upper = self.radii_lod**2
-        below_lower = _rounded_sum_below(query, lower, inclusive=False)
-        below_upper = _rounded_sum_below(
-            query, upper, inclusive=self.boundary == "closed"
-        )
-        return jnp.all(jnp.isfinite(query)) & ~below_lower & below_upper
-
-    def _within_radii(self, radius2, *, xp):
-        inner, outer = self.radii_lod**2
-        lower = radius2 >= xp.asarray(inner, dtype=radius2.dtype)
-        upper = xp.asarray(outer, dtype=radius2.dtype)
-        return lower & (
-            radius2 <= upper if self.boundary == "closed" else radius2 < upper
-        )
+        return self._contains(source_xy_lod, xp=array_namespace(source_xy_lod))
 
     def _contains_host(self, points):
-        points = np.asarray(points, dtype=np.float64)
-        points = np.where(np.abs(points) < sys.float_info.min, 0.0, points)
-        if self.kind == "box":
-            lower, upper = self.limits_xy_lod
-            high = points <= upper if self.boundary == "closed" else points < upper
-            return np.all((points >= lower) & high, axis=-1)
-        return self._within_radii(np.sum(points**2, axis=-1), xp=np)
+        return self._contains(points, xp=np)
 
+    def _contains(self, points, *, xp, recheck=False):
+        if xp is np:
+            points = np.asarray(points, dtype=np.float64)
+            points = np.where(np.abs(points) < sys.float_info.min, 0.0, points)
+        else:
+            points = flush_subnormal(jax.lax.stop_gradient(points))
 
-def _rounded_sum_below(query, limit, *, inclusive):
-    """Compare two binary32 squares using the binary64 sum's rounding interval.
+        closed = self.boundary == "closed"
+        if self.kind == "annulus":
+            radius2 = xp.sum(points**2, axis=-1)
+            limits = xp.asarray(self.radii_lod**2, dtype=points.dtype)
+            inner, outer = limits
+            if recheck and xp is jnp:
+                # Two evaluations cost four half-epsilons (square and add
+                # each). Narrowing costs five in the new precision: count the
+                # coordinate cast twice when squaring, then the square, sum
+                # and limit cast. Round up to three epsilons.
+                below, above = roundoff(limits, n_ops=3)
+                inner, outer = inner - below, outer + above
+            high = radius2 <= outer if closed else radius2 < outer
+            return (radius2 >= inner) & high
 
-    Binary32 squares have at most 48 significand bits. Two unsigned 24-bit
-    limbs store each product exactly. Compare their sum to the binary64
-    midpoint just above (inclusive) or below (exclusive) the limit, breaking
-    an exact midpoint tie toward the even significand.
-    """
-    if limit == 0:
-        return jnp.all(query == 0) if inclusive else jnp.asarray(False)
-    _, exponent = math.frexp(limit)
-    adjacent = math.nextafter(limit, math.inf if inclusive else -math.inf)
-    # Three 20-bit radix digits suffice for a 54-significant-bit midpoint.
-    midpoint = int(math.ldexp(limit, 60 - exponent)) + int(
-        math.ldexp(adjacent - limit, 59 - exponent)
-    )
-    even = (int(np.float64(limit).view(np.uint64)) & 1) == 0
-    tie_passes = even if inclusive else not even
-
-    # Clipping outside the largest possible boundary keeps all digit
-    # conversions in range even for a query near the binary32 maximum.
-    clipped = jnp.minimum(jnp.abs(query), math.ldexp(1.0, (exponent + 1) // 2 + 1))
-    mantissa, power = jnp.frexp(clipped)
-    significand = (mantissa * 2**24).astype(jnp.uint32)
-    high, low = significand >> 12, significand & 4095
-    bottom = low * low
-    middle = 2 * high * low + (bottom >> 12)
-    limbs = jnp.stack(
-        (high * high + (middle >> 12), ((middle & 4095) << 12) + (bottom & 4095))
-    )
-    terms = jnp.ldexp(
-        limbs.astype(query.dtype),
-        2 * power - exponent - jnp.array([[24], [48]], jnp.int32),
-    )
-    difference = jnp.int32(0)
-    for shift in (40, 20, 0):
-        scaled = terms * 2**20
-        digit = jnp.floor(scaled)
-        terms = scaled - digit
-        target = midpoint >> shift
-        if shift != 40:
-            target &= 2**20 - 1
-        difference = jnp.clip(
-            difference * 2**20 + jnp.sum(digit.astype(jnp.int32)) - target, -4, 4
-        )
-    # At a tie the larger square fits in the 60 bits compared above.
-    # Only the smaller square can leave a tail; its two limbs are disjoint.
-    equal = (difference == 0) & ~jnp.any(terms > 0)
-    return (difference < 0) | (equal & tie_passes)
+        lower, upper = self.limits_xy_lod
+        if points.dtype == jnp.float32:
+            # Round each limit toward the first representable value on its side.
+            lower = like(round_up(lower), points)
+            upper = like(-round_up(-upper) if closed else round_up(upper), points)
+        high = points <= upper if closed else points < upper
+        return xp.all((points >= lower) & high, axis=-1)
 
 
 def normal_or_zero(value):
@@ -290,8 +227,8 @@ def safe_query(domain, lattice, reflected, profile=RAW_PROFILE):
 
     Test inclusive coverage endpoints before their inward neighbours, box
     corners and centers, and annular candidates on corner rays and box sides
-    (including axis crossings). Every candidate uses the read-time membership
-    and exact floor rule. This finite list is not a proof of nonemptiness for
+    (including axis crossings). Every candidate uses host membership and the
+    exact floor rule. This finite list is not a proof of nonemptiness for
     every floating-point geometry: an unresolved intersection returns None,
     causing admission to refuse with INCOMPLETE_STENCIL.
 

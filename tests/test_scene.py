@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 from conftest import make_prefiltered
 from hwoutils.numerics import roundoff
+from hwoutils.testing import ulps
 from jax.test_util import check_grads
 
 import sinchole as sc
@@ -122,6 +123,31 @@ def test_raster_equals_summed_reads(case):
     assert int(result.status) == Status.SAMPLING_ADMITTED
     assert int(result.reason_bits) == Reason.BOUND_UNKNOWN
     assert np.isnan(float(result.empirical_max_abs))
+
+
+def test_annular_raster_keeps_admitted_edges(tone_full):
+    """Fails if rounding a lit center across either radius refuses the image.
+
+    Both squared distances tie their limits on the host. Fusing the y square
+    at the inner edge or the x square at the outer edge puts it one ulp
+    outside. In float32 both land one ulp outside even without fusion.
+    """
+    domain = sc.Domain("annulus", "closed", np.zeros((2, 2)), [0.325, 1.125])
+    reader, _ = make_prefiltered(dict(tone_full["data"], domain=domain))
+    x, y = np.array([0.08, 1.08]), np.array([0.315])
+    renderer = sc.SceneRenderer.from_raster(reader, 0, x, y)
+    flux = jnp.ones((1, 2))
+    # One step up in y reproduces the fused outer sum even without fusion.
+    assert render_raster(renderer, flux, x, np.nextafter(y, np.inf)).accepted
+    for sx, sy in ((x, y), (x.astype(np.float32), y.astype(np.float32))):
+        result = render_raster(renderer, flux, sx, sy)
+        assert result.accepted and jnp.isfinite(result.intensity).all()
+        # Move the dominant coordinate past the three-epsilon allowance.
+        for u, v in ((sx + ulps(4, sx), sy), (sx, sy - ulps(4, sy))):
+            refused = render_raster(renderer, flux, u, v)
+            assert int(refused.reason_bits) == (
+                Reason.OUTSIDE_DOMAIN | Reason.BOUND_UNKNOWN
+            )
 
 
 @pytest.mark.medium(reason="eleven uncompiled renders on one table, 6 s")

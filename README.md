@@ -130,7 +130,9 @@ bit operations. After one rounded subtraction `d = q - origin`, an IEEE
 remainder determines the exact-real quotient floor. The signed stencil is
 `floor - 15` through `floor + 16`. Kernel phases use the reader precision.
 All taps, including zero-weight endpoints, must be present. Permission is
-checked at the original signed query, with no expanded boundaries.
+checked at the original signed query. Within a few ulps of an annular edge,
+rounding can put a query on either side. A raster recheck allows for this
+rounding only where the full stencil is covered and its weighted taps are stored.
 
 The supported metadata range is explicit: each positive lattice spacing and
 nonzero origin component has magnitude in `[1e-6, 1e6]` (zero origins are
@@ -152,8 +154,8 @@ outside the lattice fail coverage before gathering. The floor algorithm itself
 is unchanged and does not promise exact results outside the admitted range.
 
 Safe-point selection tests coverage endpoints, box corners/centers and annulus
-corner rays, side intersections and axis crossings using the same membership
-and floor rules as reads. The finite candidate list may refuse an unresolved
+corner rays, side intersections and axis crossings using host membership
+and the exact floor rule. The finite candidate list may refuse an unresolved
 exotic intersection with `INCOMPLETE_STENCIL`; it never expands the domain.
 
 Quadrants require origin `(0,0)`, at least 17 nodes per axis, an axis-aligned

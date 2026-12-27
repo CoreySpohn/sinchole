@@ -462,7 +462,9 @@ class SceneRenderer(AbstractSceneOperator):
             + 8 * self._groups * rows
         )
         centers = xp.stack(xp.meshgrid(x, y, indexing="xy"), axis=-1)
-        member = reader.domain.contains(centers)
+        # Keep a center admitted at construction if its squared radius rounds
+        # the other way here. Coverage and stored taps still gate every cell.
+        member = reader.domain._contains(centers, xp=xp, recheck=True)
         stencil_x = self._axis_stencil(x, 0)
         stencil_y = self._axis_stencil(y, 1)
         finite_x, covered_x = stencil_x[2:]

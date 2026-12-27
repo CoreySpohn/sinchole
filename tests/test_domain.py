@@ -5,6 +5,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from hwoutils.testing import ulps
 
 import sinchole as sc
 from sinchole.evidence import Reason
@@ -108,39 +109,11 @@ def test_subnormal_host_rejection(full_delivery):
     assert sc.admit_grid(**data).reason_bits & Reason.GRID_NONUNIFORM
 
 
-def test_annular_boundary_uses_the_represented_position():
-    """Resolve an outer radius between rounded and exact squared distances."""
-    point = np.array([1.0, 2.0**-13], dtype=np.float32)
-    exact = np.sum(point.astype(np.float64) ** 2)
-    domain = sc.Domain(
-        "annulus", "closed", np.zeros((2, 2)), [0.0, np.sqrt(exact - 2.0**-28)]
-    )
-    assert not bool(eqx.filter_jit(domain.contains)(jnp.asarray(point)))
-
-
-@pytest.mark.parametrize("boundary", ["closed", "lower_closed_upper_open"])
-def test_annular_sum_rounds_to_binary64(boundary, precision):
-    """A squared minor axis below half a binary64 ulp ties at the outer edge."""
-    domain = sc.Domain("annulus", boundary, np.zeros((2, 2)), [0.0, 1.0])
-    points = np.array([[1, 2.0**-30], [1, 2.0**-26], [1, 0]], dtype=precision)
-    expected = [boundary == "closed", False, boundary == "closed"]
-    np.testing.assert_array_equal(domain._contains_host(points), expected)
-    for contains in (domain.contains, eqx.filter_jit(domain.contains)):
-        assert [bool(contains(jnp.asarray(q))) for q in points] == expected
-
-
-@pytest.mark.parametrize("kind", ["annulus", "box"])
-def test_runtime_domain_uses_represented_position(kind, precision):
+def test_runtime_box_uses_represented_position(precision):
     """Fails if the traced decision narrows an outside point onto the boundary."""
-    domain = sc.Domain(
-        kind,
-        "closed",
-        [[-1, -1], [1, 1]] if kind == "box" else np.zeros((2, 2)),
-        [0, 1] if kind == "annulus" else [0, 0],
-    )
+    domain = sc.Domain("box", "closed", [[-1, -1], [1, 1]], [0, 0])
     # In 32 bits, whatever the lane: 0.1 lies between two numbers.
-    sizes = [[-0.1, -0.1], [0.1, 0.1]] if kind == "box" else np.zeros((2, 2))
-    small = sc.Domain(kind, "closed", sizes, [0, 0.1] if kind == "annulus" else [0, 0])
+    small = sc.Domain("box", "closed", [[-0.1, -0.1], [0.1, 0.1]], [0, 0])
     above = np.float32(0.1)
     for value, inside in ((above, False), (np.nextafter(above, np.float32(0)), True)):
         assert bool(small.contains(jnp.array([value, 0], jnp.float32))) is inside
@@ -152,20 +125,15 @@ def test_runtime_domain_uses_represented_position(kind, precision):
         )
 
 
-def test_annular_edges_match_host_under_transforms():
-    """Fails if fused squares and addition change a decision at either radius."""
-    radii = np.array([0.9, 3.7])
-    domain = sc.Domain("annulus", "closed", np.zeros((2, 2)), radii)
-    angles = np.random.default_rng(0).uniform(0, 2 * np.pi, 2000)
-    points = np.repeat(radii, 1000)[:, None] * np.column_stack(
-        (np.cos(angles), np.sin(angles))
-    )
-    expected = domain.contains(points)
+def test_annular_edges_outside_roundoff(precision):
+    """Fails if either edge moves beyond two squares and an addition."""
+    domain = sc.Domain("annulus", "closed", np.zeros((2, 2)), [1.25, 2.5])
+    # The unperturbed 3-4-5 triangles lie exactly on the two circles.
+    step = ulps(3, np.array(1.0, dtype=precision))
+    pair = np.array([[0.75, 1 - step], [0.75, 1 + step]], dtype=precision)
+    points = np.vstack((pair, 2 * pair))
+    expected = [False, True, True, False]
+    np.testing.assert_array_equal(domain.contains(points), expected)
     queries = jnp.asarray(points)
-    for contains in (
-        domain.contains,
-        eqx.filter_jit(domain.contains),
-        eqx.filter_jit(jax.vmap(domain.contains)),
-        eqx.filter_jit(lambda q: jax.lax.map(domain.contains, q)),
-    ):
+    for contains in (domain.contains, eqx.filter_jit(domain.contains)):
         np.testing.assert_array_equal(contains(queries), expected)

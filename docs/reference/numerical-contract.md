@@ -116,14 +116,20 @@ outside the lattice fail coverage before any gathering.
 
 A read is permitted when the original signed query lies in the declared
 `Domain` (a box or an origin-centered annulus, closed or lower-closed and
-upper-open, never expanded by a tolerance) and every stencil node exists.
-For an annulus, each squared coordinate rounds separately before the sum
-rounds to binary64. This keeps the decision at either radius the same in
-plain, compiled and mapped reads.
+upper-open) and every stencil node exists. An annulus compares the sum of
+the squared coordinates with the squared radii. Within a few ulps of either
+radius, rounding can put a point on either side, even at the same precision
+if a multiply and add fuse. To carry a host decision into a compiled read,
+pass the result of `reader.prepare` to `reader.read_prepared`.
+
+A raster can move after construction, so the renderer checks its centers
+again. On JAX arrays it allows three machine epsilons at each squared radius
+to keep a center admitted on the host. This also applies to moved centers
+within that rounding range. Coverage and stored taps are still required.
 
 A safe point for compiled fallbacks is chosen from coverage endpoints, box
 corners and centers, and annulus corner rays, side intersections and axis
-crossings, using the same membership and floor rules as reads. An exotic
+crossings, using host membership and the exact floor rule. An exotic
 intersection that the finite candidate list cannot resolve refuses with
 `INCOMPLETE_STENCIL` rather than expanding the domain.
 
