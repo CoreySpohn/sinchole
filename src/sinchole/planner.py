@@ -70,7 +70,14 @@ def plan_sampling(
     cells = tuple(_cells(value, spacing)[0] for value in limits_lod)
     fewest = profile.minimum_size(True)
     nodes = tuple(
-        max(math.ceil(n + profile.coverage_margins[1]), fewest) for n in cells
+        # Cell counts round near integers for planning. Keep enough taps
+        # for the last representable query even when it is on the next node.
+        max(
+            math.ceil(n + profile.coverage_margins[1])
+            + int(profile.taps % 2 == 0 and limit > n * spacing),
+            fewest,
+        )
+        for n, limit in zip(cells, limits_lod, strict=True)
     )
     return spacing, ratios, cells, nodes
 

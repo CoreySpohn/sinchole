@@ -82,3 +82,15 @@ def test_a_small_quadrant_gets_what_is_admitted():
     assert nodes[0] == profile.minimum_size(True) < nodes[1]
     bases = sc.plan_mirror_bases(cells, nodes)
     assert {(x > 0, y > 0) for x, y in bases} == {(1, 0), (0, 1), (1, 1)}
+
+
+def test_sampling_covers_the_last_float_inside_a_limit():
+    """A half-open box ending just above a node still serves the node."""
+    from optixstuff.grids import Frame
+
+    limit = math.nextafter(0.38, math.inf)
+    h, _, _, nodes = sc.plan_sampling(500.0, 500.0, (1.0, 1.0), (limit, limit))
+    frame = Frame(500.0, 6.0, "inscribed")
+    grid = sc.source_grid((0.0, 0.0), (h, h), nodes[::-1], frame)
+    point = np.array([math.nextafter(limit, 0.0), 0.0])
+    assert sc.coverage(point, grid, True)
