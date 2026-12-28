@@ -14,7 +14,11 @@ from sinchole.kernel import PrefilteredKernelProfile
 
 def test_plan_spacing_and_reader_selection():
     """Exact-algebra basis: 2*(lambda0/lambda_min)*L*h <= margin, no slack."""
-    for minimum, support in ((1000.0, (0.982, 0.946)), (800.0, (1.0, 1.0))):
+    for minimum, support in (
+        (1000.0, (0.982, 0.946)),
+        (800.0, (1.0, 1.0)),
+        (600.0, (1.0, 1.0)),
+    ):
         h = plan_spacing(1000.0, minimum, support)
         scale = 2 * (1000.0 / minimum) * max(support)
         assert scale * h <= 0.76

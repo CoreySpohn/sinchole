@@ -160,7 +160,8 @@ def plan_spacing(reference_nm, minimum_nm, support_extent, decimals=6, *, profil
         reference_nm, minimum_nm, longest, 1.0
     )
     unit = Decimal(1).scaleb(-decimals)
-    spacing = float((Decimal(repr(limit)) // unit) * unit)
+    # The quotient can round to just below a step, so start one step above it.
+    spacing = float((Decimal(repr(limit)) // unit + 1) * unit)
     while (
         sampling_ratio(reference_nm, minimum_nm, longest, spacing)
         > profile.margin_limit
