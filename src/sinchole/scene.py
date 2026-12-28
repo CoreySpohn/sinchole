@@ -381,12 +381,15 @@ class SceneRenderer(AbstractSceneOperator):
 
         Args:
             flux: Source flux [H, W] at the pixel centers of ``grid``.
-            grid: The source grid whose cell centers locate the sources.
+            grid: The source grid whose cell centers locate the sources, in
+                lambda/D of the reader's frame.
 
         Returns:
             Tuple of the image (detector shape, in delivered units times
             ``scale``) and the boolean readable-cell mask, shape (H, W).
         """
+        if (grid.unit, grid.frame) != ("lod", self.reader.grid.source.frame):
+            raise ValueError("the source grid needs lambda/D of the reader's frame")
         x, y = grid.regular_axes()
         flux = like(flux, self.reader._safe_query)
         fold = self._fold_raster(flux, x, y)

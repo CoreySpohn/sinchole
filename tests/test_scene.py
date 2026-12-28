@@ -270,6 +270,11 @@ def test_construction_refusals(tone_full):
     turned = replace(grid, basis=((0.08, -0.06), (0.06, 0.08)))
     with pytest.raises(ValueError, match="diagonal basis"):
         sc.SceneRenderer(reader, 0, points).render(jnp.ones(grid.shape), turned)
+    # The same numbers in another unit, or for another wavelength, are other places.
+    redder = replace(grid, frame=replace(grid.frame, reference_wavelength_nm=600.0))
+    for other in (grid.to_arcsec(500.0), redder):
+        with pytest.raises(ValueError, match="reader's frame"):
+            sc.SceneRenderer(reader, 0, points).render(jnp.ones(grid.shape), other)
     raw = Interpolator(
         sc.admit_grid(**data).require(),
         data["domain"],
