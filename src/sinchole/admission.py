@@ -299,12 +299,13 @@ def valid_intensity(array):
     """Check finite nonnegative native samples, including subnormal sign bits.
 
     Args:
-        array: Intensity samples in their native float32 or float64 dtype.
+        array: Intensity samples as delivered, float32 or float64 in any byte order.
 
     Returns:
         True if every sample is finite and not negative.
     """
     array = np.asarray(array)
+    array = array.astype(array.dtype.newbyteorder("="), copy=False)
     integer = np.int32 if array.dtype.itemsize == 4 else np.int64
     bits = array.view(integer)
     negative = (bits < 0) & ((bits & np.iinfo(integer).max) != 0)

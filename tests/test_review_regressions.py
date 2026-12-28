@@ -150,6 +150,9 @@ def test_negative_subnormal_samples(full_delivery, dtype):
     nodes[0, 0, 0, 0] = -np.nextafter(dtype(0), dtype(1))
     result = sc.admit_grid(**{**full_delivery, "intensity_nodes": nodes})
     assert not result.admitted and result.reason_bits & Reason.DATA_INVALID
+    # FITS stores the byte with the sign first.
+    stored = np.array([0.0, -1.0], np.dtype(dtype).newbyteorder(">"))
+    assert sc.valid_intensity(stored[:1]) and not sc.valid_intensity(stored)
     nodes[0, 0, 0, 0] = -0.0
     nodes[0, 0, 0, 1] = 0.0
     assert sc.admit_grid(**{**full_delivery, "intensity_nodes": nodes}).admitted
