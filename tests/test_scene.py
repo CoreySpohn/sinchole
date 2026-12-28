@@ -125,14 +125,18 @@ def test_raster_equals_summed_reads(case):
     assert np.isnan(float(result.empirical_max_abs))
 
 
-def test_annular_raster_keeps_admitted_edges(tone_full):
+@pytest.mark.parametrize(
+    ("boundary", "outer"),
+    [("closed", 1.125), ("lower_closed_upper_open", np.nextafter(1.125, 2))],
+)
+def test_annular_raster_keeps_admitted_edges(tone_full, boundary, outer):
     """Fails if rounding a lit center across either radius refuses the image.
 
-    Both squared distances tie their limits on the host. Fusing the y square
-    at the inner edge or the x square at the outer edge puts it one ulp
+    Both squared distances tie the limits 0.325 and 1.125 on the host. Fusing the y
+    square at the inner edge or the x square at the outer edge puts it one ulp
     outside. In float32 both land one ulp outside even without fusion.
     """
-    domain = sc.Domain("annulus", "closed", np.zeros((2, 2)), [0.325, 1.125])
+    domain = sc.Domain("annulus", boundary, np.zeros((2, 2)), [0.325, outer])
     reader, _ = make_prefiltered(dict(tone_full["data"], domain=domain))
     x, y = np.array([0.08, 1.08]), np.array([0.315])
     renderer = sc.SceneRenderer.from_raster(reader, 0, x, y)
