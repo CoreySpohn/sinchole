@@ -1,9 +1,9 @@
 # Unreleased sibling libraries, applied as uv overrides so each is installed at a pinned main
 # commit whatever version bounds other packages declare (a breaking change waiting for its
 # release tag reports the old major version). Move a pin deliberately; drop it once PyPI covers it.
-hwoutils @ git+https://github.com/CoreySpohn/hwoutils@6f0308ed2e8c707ca4d88656646b07eb1f531d7c
-orbix @ git+https://github.com/CoreySpohn/orbix@44fa523f3b97921f00d07b014e6a7da95fb0c7e8
-priorities @ git+https://github.com/CoreySpohn/priorities@669090829dfe9c2629f90138c0dabe1baf1c3d5a
-optixstuff @ git+https://github.com/CoreySpohn/optixstuff@3e6686e3a61d052f7c2ae363aff8886efebfe914
-yippy @ git+https://github.com/HabitableWorldsObservatory/yippy@5e673c00d293e4a4c57d31b610a18f71c8b6eca6
-physicaloptix @ git+https://github.com/CoreySpohn/physicaloptix@2d65f3e04302c6f1b1ee38d86a7f445be0f4d203
+hwoutils @ git+https://github.com/CoreySpohn/hwoutils@4f1bfac55cc87e0016582097fb63089d2032c9a8
+orbix @ git+https://github.com/CoreySpohn/orbix@c26ffe92b4afe43420c4816191e68d62435fc730
+priorities @ git+https://github.com/CoreySpohn/priorities@5296639b5ff4e21451f44e63becddcc2300bb520
+optixstuff @ git+https://github.com/CoreySpohn/optixstuff@aa4cbecdcd53a6fc563aa14ce6f7a2dbe11adb32
+yippy @ git+https://github.com/HabitableWorldsObservatory/yippy@9506e3f7672c3c8572c50cd87512b59e37c9123d
+physicaloptix @ git+https://github.com/CoreySpohn/physicaloptix@173bd2f07c3310c2b7b72685e8954115e2cb20ab
