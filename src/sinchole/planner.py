@@ -77,7 +77,8 @@ def plan_sampling(
 
 def plan_mirror_bases(cells_xy, nodes_xy):
     """Choose interior, axis and outer-edge nodes for reflection checks."""
-    jx, jy = (n - 1 for n in cells_xy)
+    # The origin is its own mirror image, also where one cell holds the whole field.
+    jx, jy = (max(n - 1, 1) for n in cells_xy)
     nx, ny = nodes_xy
     ordered = (
         (1, 1),

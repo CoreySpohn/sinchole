@@ -66,8 +66,15 @@ def test_planned_cell_checks_lie_inside_the_limits(limits):
     assert np.all((checks > (np.array(cells) - 1) * spacing) & (checks < limits))
 
 
-def test_a_small_quadrant_gets_the_fewest_nodes_that_are_admitted():
-    """Fails if a small limit is planned with a grid too small for its kernel."""
+def test_a_small_quadrant_gets_what_is_admitted():
+    """Fails if a small limit is planned with a grid too small for its kernel.
+
+    A mirror check at the origin shows nothing, and admission refuses it.
+    """
     profile = PrefilteredKernelProfile()
-    *_, nodes = sc.plan_sampling(500.0, 450.0, (1.0, 1.0), (0.2, 3.0), profile=profile)
+    *_, cells, nodes = sc.plan_sampling(
+        500.0, 450.0, (1.0, 1.0), (0.2, 3.0), profile=profile
+    )
     assert nodes[0] == profile.minimum_size(True) < nodes[1]
+    bases = sc.plan_mirror_bases(cells, nodes)
+    assert {(x > 0, y > 0) for x, y in bases} == {(1, 0), (0, 1), (1, 1)}
