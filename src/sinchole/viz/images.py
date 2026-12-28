@@ -30,6 +30,8 @@ def _display_grid(shape, pixscale_lod, pixels):
         raise ValueError("pass pixels or pixscale_lod, not both")
     if pixels.shape != shape:
         raise ValueError("pixels.shape must match the image shape")
+    if pixels.unit != "lod":
+        raise ValueError("pixels must be a grid in lambda/D")
     return pixels
 
 

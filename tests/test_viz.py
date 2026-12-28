@@ -299,6 +299,10 @@ def test_pixel_centers_and_read_update(full_reader):
     )
     image = viz.plot_read(np.ones((3, 4)), pixels=custom).artists["image"]
     np.testing.assert_allclose(image.get_extent(), [-0.75, 1.25, -0.125, 0.625])
+    # The axes say lambda/D, and a residual counts from the peak within one of them.
+    same = np.ones((3, 4))
+    with pytest.raises(ValueError, match="grid in lambda/D"):
+        viz.plot_residual(same, same, pixels=custom.to_arcsec(500.0))
 
 
 def test_residual_local_peak_and_update():
