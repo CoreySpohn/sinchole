@@ -72,8 +72,8 @@ wherever a step needs a measurement the starter cannot give, because the
 starter is not on disk. The toy has a 96 by 96 pixel frame of the same
 0.25 $\lambda_0/D$ pixels, so a number measured on the toy depends on 96 where
 the starter has 128, and the box {ref}`toy-in-numbers` lists the toy's other
-parameters. The toy images are also point samples of the intensity, which
-exercises admission and not the pixel-integral contract that step 3 recommends.
+parameters. The toy uses point samples of intensity, the measure that yippy needs for
+`TableOptics`. The starter uses pixel integrals for direct reads.
 
 (recipe-positions)=
 ## Step 1: Which positions do you propagate?

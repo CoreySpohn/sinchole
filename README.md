@@ -29,8 +29,6 @@ This synthetic constant field supplies explicit physical declarations. Real
 products must supply their own provenance and justified support extents.
 
 ```python
-from optixstuff.grids import Frame
-from sinchole.geometry import origin_xy, spacing_xy
 import jax
 import jax.numpy as jnp
 import sinchole as sc
@@ -38,6 +36,7 @@ import sinchole as sc
 jax.config.update("jax_enable_x64", True)
 
 from optixstuff.grids import Frame, PixelGrid
+from sinchole.geometry import origin_xy, spacing_xy
 
 frame = Frame(500.0, 6.0, "circumscribed")
 pixels = PixelGrid.regular((2, 2), 0.25, "lod", frame=frame)

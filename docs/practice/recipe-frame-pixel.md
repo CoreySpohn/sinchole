@@ -282,9 +282,9 @@ The pixel integral is the pixel mean times the pixel area, so the integral and
 the mean carry the same information, in different units. The point sample is
 a different number, which is off from the mean by
 {glue:text}`gap_pct` percent of the peak on this core, and the difference cannot be
-repaired after the fact. The toy images of these pages are point samples, so
-they exercise admission and not the pixel-integral contract that this step
-recommends for a real delivery.
+repaired after the fact. Use point samples, as in the toy, to feed yippy's `TableOptics`. For direct
+reads of light already integrated over a fixed pixel, use pixel integrals
+as in the starter.
 
 For a pixel-integrated delivery, normalize to the photons that
 enter the aperture: each stored value is the fraction of incident photons that

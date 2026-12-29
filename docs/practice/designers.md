@@ -195,8 +195,8 @@ positive source $y$. A quadrant whose center is anywhere else is refused with
 `FRAME_UNSUPPORTED`, and the recipe measures it
 ({ref}`step 2 <recipe-frame>`).
 
-The units must not depend on the source. Each value is a pixel integral, or a
-declared mean density, normalized to incident photons at a declared plane, and
+The units must not depend on the source. Each value is a pixel integral, a
+mean density or a point sample, normalized to incident photons at a declared plane, and
 no individual PSF is normalized to its own sum or peak, because a factor that
 changes with source position changes the image's bandwidth
 ({doc}`../theory/band-limits`). The yippy format also accepts point samples, and
@@ -305,8 +305,8 @@ rows are not refused by admission and are reported with the files instead.
   - `FRAME_UNSUPPORTED`
   - {ref}`Step 2 <recipe-frame>`
 * - 5
-  - Source-independent units: a pixel integral or declared mean density, in
-    photons at a declared plane
+  - Source-independent units and a declared pixel measure. Use point samples
+    for `TableOptics`
   - `NORMALIZATION_UNSUPPORTED`
   - {ref}`Step 3 <recipe-pixel>`
 * - 6

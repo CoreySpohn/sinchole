@@ -116,7 +116,7 @@ argument, so it has no interior check images, and the starter has
   mode, because they mean the files are wrong rather than that sinc is
   unavailable.
 
-This example needs a delivery on disk.
+This example needs a point-sampled delivery with stellar and sky products on disk.
 
 ```python notest
 import jax
@@ -175,9 +175,10 @@ flowchart TD
 ```
 
 A YIP cannot be promoted by editing its files. A sinc delivery needs a
-complete lattice at the planned spacing, pixel-integral images in a fixed
-frame, and mirror and interior checks that were propagated directly, and a
-YIP carries none of the three. What changes for the designer is the position
+complete lattice at the planned spacing, images in a fixed frame with a declared
+pixel measure, and independent checks. For a quadrant, include mirror checks too.
+For `TableOptics`, supply point samples of the intensity for both the planet and
+the star. The camera integrates them over detector pixels. What changes for the designer is the position
 list and the checks. What does not change is the stellar and sky products:
 they stay in their legacy YIP layout, unchanged, in the directory named by
 the manifest key `legacy_package_path`.
