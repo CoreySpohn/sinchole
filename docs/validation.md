@@ -414,8 +414,8 @@ cycles per sample. The two sampled maxima can differ.
 ```{code-cell} python
 :tags: [remove-input]
 display(Markdown(
-    "- The kernel's worst single tone, measured on the {doc}`theory/kernel` page, is the "
-    f"largest error one cosine in the band can suffer: {sci(floor)}.\n"
+    "- In `diagnose_floor.py`, the largest single-tone error "
+    f"on the sampled frequencies and offsets is {sci(floor)}.\n"
     "- The error over the local peak, measured over "
     f"the {q['all']['n']} reads, is {sci(s['local_peak']['worst'])}.\n"
     f"- The error over a pixel's peak response, measured above, is {sci(peak_all)}. It is "
