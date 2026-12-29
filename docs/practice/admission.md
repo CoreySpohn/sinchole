@@ -250,7 +250,7 @@ R = {
     "PRODUCT_UNAVAILABLE": ("read", "The product index is not in the delivery", "Use an index the delivery has"),
     "BOUND_UNKNOWN": ("read", "No error bound exists. Set on every read, accepted or not", "Nothing to fix"),
     "FALLBACK_USED": ("reserved", "Set by yippy when a read fell back to blend, never by sinchole", "Informational"),
-    "EMPIRICAL_ONLY": ("read", "The only accuracy evidence is the finite set of empirical checks. Set whenever checks exist", "Informational"),
+    "EMPIRICAL_ONLY": ("read", "Interior checks give empirical errors. Mirror checks alone do not set this bit", "Informational"),
     "SYMMETRY_CHECK_FAILED": ("admission", "A mirror or axis residual exceeds its tolerance (at most $10^{-6}$) of the local peak", "The optics are not mirror symmetric at that level, so deliver a full signed grid"),
     "SYMMETRY_CHECK_MISSING": ("admission", "A quadrant grid lacks mirror checks, or one of the three negative counterparts", "Propagate the missing mirror checks"),
     "SYMMETRY_REFERENCE_INVALID": ("admission", "A mirror check image is unusable: non-finite or negative values, offsets off the lattice, a missing identifier, or no positive local peak", "Repair the mirror check set"),
