@@ -11,7 +11,7 @@ mystnb:
 The {doc}`theory/kernel` page measures the 32-tap Kaiser-sinc kernel's worst
 error on a single cosine at about two parts in a million, as long as the
 oversampling factor $\rho$ of {doc}`foundations/sampling` stays at or below
-0.76. For a coronagraph that means a grid spacing of $h=0.38\,\lambda_0/D$
+0.76. For a planning bandwidth of one cycle per reference $\lambda_0/D$ that means a grid spacing of $h=0.38\,\lambda_0/D$
 ({doc}`theory/band-limits`). A prediction from a toy model is not evidence
 about a real design, so sinchole version 0.1 was tested against a delivery
 made the way a designer would make one: independent propagations of a real
@@ -94,8 +94,8 @@ display(Markdown(
 
 ## What the starter checks showed
 
-Three metrics are reported for every read, and each one uses all 128 by 128
-pixels of the image. The first is the one used on the landing page, and the
+Three metrics are reported for each 128 by 128 image. The first two
+search the entire image, and the third uses an aperture. The first is the one used on the landing page, and the
 other two ask harder questions:
 
 - Local peak: the largest absolute pixel difference between the read and the
@@ -126,6 +126,11 @@ display(Markdown(
     f"{sci(v['blend_worst_error_local_peak'])} | the dipole in the figure below suggests one planet core misplaced by a fraction of a node |"
 ))
 ```
+
+The two maxima in the table occur at different positions. The worst
+local-peak check has a pixel-relative error of about $4.44\times10^{-6}$.
+The table's $6.07\times10^{-6}$ is the maximum of that second metric over
+all 16 checks, as recorded in `qualification_extended.csv`.
 
 The numbers come from `docs/scripts/validation_figures.py`, which reads the
 delivery from its manifest, admits it with sinchole and writes
@@ -211,7 +216,7 @@ display(Markdown(
 ))
 ```
 
-### Sinchole reads
+### Reads with sinchole
 
 ```{code-cell} python
 :tags: [remove-input]
@@ -317,12 +322,11 @@ display(Markdown(
 ))
 ```
 
-The first row says storing the nodes in float64 leaves the error unchanged, so
-it is not stored rounding. The third row needs one sentence: a different
-resolution of the same propagator moves every pixel smoothly by far more than
-$10^{-6}$, so a scatter of $10^{-6}$ in the nodes would be invisible against
-that smooth change, and the finely sampled exact propagation shows the same
-error without any such scatter.
+Changing from float32 to float64 storage changes the worst pixel-relative
+error by less than 0.005 percent. For the propagation comparison, the
+reported values are maxima over each image. They show that the largest
+change with resolution exceeds the read error. The finely sampled
+propagation also shows a similar read error.
 
 ```{figure} _static/validation/floor_diagnosis.png
 :alt: Two panels of one-axis read error against source position, along x on the left and along y on the right. The cyan curve, error over each pixel's brightest stored value, is near 4 times 10^-7 up to a source position of about 1.5 along x and 4 along y, then climbs to about 6 times 10^-6 at the edge of the shaded cell. The pink curve, error over each pixel's peak response, stays flat near 4 times 10^-7 everywhere.
@@ -401,7 +405,11 @@ display(Markdown(
 ))
 ```
 
-Three different floors appear on these pages, and they should not be mixed.
+The three error measures below use different denominators. The tone value
+here comes from the sweep in `diagnose_floor.py`, with 64 offsets and a
+frequency grid restricted to the declared pupil support. The sweep on
+{doc}`theory/kernel` uses 41 offsets and includes frequencies up to 0.38
+cycles per sample. The two sampled maxima can differ.
 
 ```{code-cell} python
 :tags: [remove-input]
@@ -419,15 +427,15 @@ display(Markdown(
 ))
 ```
 
-The mirror checks are exactly zero because the physicaloptix propagation is
-exactly symmetric under the declared reflections, which is what the
-conjugation argument of {doc}`theory/quadrant-symmetry` predicts for a real
-apodizer, a real Lyot stop and a hard occulting disk. This page does not
+The recorded mirror differences are zero at the tested positions.
+The conjugation argument of {doc}`theory/quadrant-symmetry` explains why
+a real apodizer, a real Lyot stop, and a hard occulting disk can preserve
+the required symmetry. This page does not
 repeat the checks through yippy; {doc}`practice/yippy` shows that call.
 
 ## What this does not establish
 
-- One cell, one wavelength, one design. All starter checks and all qualification
+- One cell, one wavelength, one design. All interior starter checks and all qualification
   reads lie in the declared corner cell, near the inner working angle. The nodes
   support reads anywhere in the mirrored box, but this delivery declares only
   that cell, and reads elsewhere are unqualified.

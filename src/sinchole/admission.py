@@ -66,9 +66,9 @@ def sampling_ratio(reference_nm, minimum_nm, support_extent, spacing_lod):
     Args:
         reference_nm: Reference wavelength, in nm.
         minimum_nm: Shortest wavelength in the band, in nm.
-        support_extent: Support width of the product along one axis, in
-            cycles per (lambda/D) at the reference wavelength.
-        spacing_lod: Node pitch along the same axis, in lambda/D.
+        support_extent: Full illuminated width along one axis in units of the
+            reference pupil diameter.
+        spacing_lod: Node pitch along that axis, in reference lambda/D.
 
     Returns:
         Sampling ratio 2 B h, dimensionless; values below 1 satisfy Nyquist.
@@ -189,16 +189,21 @@ def judge_checks(
     Args:
         interior: Worst relative interior residual per check.
         mirror: Worst relative mirror residual per check.
-        axis: Worst relative axis residual per axis.
-        exact: Flags, one per axis, marking axes whose residual is exactly
-            satisfied by construction and so is not tested.
+        axis: Relative flip residual for each stored axis image.
+        exact: Flags, one per stored axis image, marking exact flip identity.
+            Exact matches pass even without a relative residual.
         reflected: Whether the product is a reflected quadrant, which enables
             the mirror and axis tests.
         acceptance_level: Largest allowed interior residual.
         mirror_tolerance: Largest allowed mirror and axis residual.
 
     Returns:
-        Tuple of failure messages; empty when every check passes.
+        Tuple of failure messages, empty when every check passes. An empty
+        interior set fails. Reflected grids also need mirror comparisons.
+
+    Raises:
+        ValueError: If a limit is negative or nonfinite, or the reflected
+            axis and exact sequences differ in length.
     """
     require_range("check limits", (acceptance_level, mirror_tolerance), 0.0)
     failures = []

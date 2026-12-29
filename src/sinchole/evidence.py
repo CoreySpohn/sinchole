@@ -107,7 +107,7 @@ class Receipt:
     Allocation estimates include native staging and canonical reorder copies.
     Compiler workspace and externally owned tables are not measurable here.
     axis_exact records native-value flip identity independently of axis_relative,
-    whose entries are NaN without a positive local reference. An axis passes
+    whose entries are NaN without a positive normal reference. An axis passes
     either by exact identity or by a defined relative residual within tolerance.
     provenance retains ordered (key, text) pairs verbatim and is never traced.
     kernel_design holds ordered (key, value) pairs for a prefiltered profile and
@@ -137,9 +137,10 @@ class Receipt:
             positive peak reference.
         empirical_max_abs: Largest absolute interior residual; NaN if none.
         mirror_local_peak: Relative mirror check residuals.
-        axis_relative: Per-axis relative flip residuals; NaN without a positive
-            local reference.
-        axis_exact: Per-axis flags for exact native-value flip identity.
+        axis_relative: One relative residual per axis image, NaN without
+            a normal positive reference in the sample dtype.
+        axis_exact: Exact flip flags in product order, first the x=0 column
+            then the y=0 row, counting the origin in both.
         provenance: Ordered (key, text) provenance pairs, kept verbatim.
         kernel_design: Ordered (key, value) design figures of a prefiltered
             profile; empty for the raw profile.

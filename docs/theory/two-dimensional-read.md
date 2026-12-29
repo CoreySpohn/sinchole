@@ -102,8 +102,8 @@ node_x, node_y, wx, wy, tap_weight, tap_value = one_read(QUERY)
 
 The kernel gives one weight for each of the 32 nodes along an axis. A read at the
 query $(s_x,s_y)$ weights the node in column $i$ and row $j$ by the product of the
-two one-dimensional weights, $w(t_x)\,w(t_y)$, the weight of its column times the
-weight of its row. A weight built this way is called **separable**. The
+two one-dimensional weights, $w(t_x)\,w(t_y)$, where $t_x=(s_x-o_x)/h_x-i$ and
+$t_y=(s_y-o_y)/h_y-j$ are signed distances from that node in grid spacings. A weight built this way is called **separable**. The
 32 columns and 32 rows make $32\times32=1024$ taps. The figure shows the column
 weights across the top, the row weights down the right, and their products in the
 center as markers whose area is the size of the weight, for the query
@@ -149,7 +149,7 @@ num("r_wsum", f"{tap_weight.sum():.6f}")
 Look at how the center is built from the two edges. The strongest column weight
 and the strongest row weight multiply to the largest tap, {glue:text}`r_wmax`,
 and the weights alternate in sign along both edges, so the center alternates in
-sign along both axes. The smallest of the {glue:text}`r_n_taps` weights is
+sign along both axes. The smallest magnitude among the {glue:text}`r_n_taps` weights is
 {glue}`r_wmin`, and all of them add to {glue:text}`r_wsum`.
 
 The cost follows from the count. A read adds {glue:text}`r_n_taps` products for each
@@ -200,7 +200,7 @@ nearly everything it adds.
 
 ```{admonition} Predict before reading on
 :class: tip
-The taps are added in order of decreasing weight, and the weights alternate in
+For this illustration the taps are added in order of decreasing absolute weight, and the weights alternate in
 sign. After how many taps does the partial sum stay within one part in a
 thousand of the final read: about 30, about 300 or about 1000?
 ```
@@ -242,15 +242,15 @@ anim = ep.render.animate(fig, draw, frames, fps=10)
 clip(anim)
 ```
 
-In the clip, taps are counted from the largest weight outward. On the left each
+The raw reader sums across each row first. In the clip, taps are counted from the largest weight outward. On the left each
 counted tap is a marker at its node, with area for its weight and color for its
 sign, and the taps not yet counted are faint dots. On the right the running sum
 of weight times node value approaches the read value.
 
 The still below runs the same count for two reads and shows the distance of the
 partial sum from the final value, as a fraction of it. The faint read is the
-one in the clip. The bright read has the planet on the probe pixel, at
-$(3.3,\,0.5)$, the position of the pixel's peak on the previous page.
+one in the clip. The bright read places the planet near the probe pixel, at
+$(3.3,\,0.5)$, near the maximum on the previous page.
 
 ```{code-cell} python
 :tags: [hide-input]
@@ -304,7 +304,7 @@ sign, so large partial sums cancel, and a faint read leaves little room for the
 cancellation to be imperfect. A fraction of a faint value is a small absolute
 error, so the accuracy of the previous page, which is a fraction of the signal's
 amplitude and not of the local value, is a weaker promise for a read that is much
-fainter than its neighbours. {doc}`band-limits` measures this on the probe pixel.
+fainter than its neighbors. {doc}`band-limits` measures this on the probe pixel.
 
 ## Try it
 
@@ -314,8 +314,8 @@ fainter than its neighbours. {doc}`band-limits` measures this on the probe pixel
    The row weight $w(t_y)$ is zero at every integer but one, so only one row of
    32 taps carries the read, and the other rows weigh about $10^{-16}$.
    ```
-2. How many products does the probe pixel's whole curve of 961 positions, as in the
-   clip of the {doc}`toy page <toy-coronagraph>`, add to read from the grid?
+2. How many products does the probe pixel's finely sampled curve of 961 positions, as in the
+   still figure of the {doc}`toy page <toy-coronagraph>`, add to read from the grid?
    ```{dropdown} Hint
    $961\times1024$, because every position adds its own 32 by 32 block.
    ```

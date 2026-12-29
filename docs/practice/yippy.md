@@ -33,7 +33,7 @@ package.
 ## What is a delivery?
 
 A delivery is a directory whose `sinc-delivery.json` manifest (schema
-`sinc-delivery-0.1`) names every file and its SHA-256 hash. A **YIP** (yield
+`sinc-delivery-0.1`) names the files and records integrity hashes. A **YIP** (yield
 input package) is the older yippy format, a directory of FITS files for a
 coronagraph's stellar intensity, sky transmission and off-axis PSFs. A
 delivery adds a complete grid of off-axis PSFs and the checks that let
@@ -64,8 +64,8 @@ symmetry claim and the **served region**, the positions where the delivery
 permits reads.
 
 The files in this directory are the arguments of sinchole's `admit_grid`. The
-cell below builds the toy delivery of {doc}`first-read`, which has the same
-structure at a smaller size, and prints the shape of each array that yippy
+cell below builds the toy delivery of {doc}`first-read`, which uses the same
+array conventions on a different lattice, and prints the shape of each array that yippy
 would load from the files above.
 
 ```{code-cell} python
@@ -92,8 +92,9 @@ for name, shape, role in rows:
 print("admitted:", sc.admit_grid(**toy_delivery).admitted)
 ```
 
-Each array is what yippy parses from a file and hands over unchanged, and the
-declarations come from the manifest. The toy delivery passes no `checks`
+The declarations come from the manifest. For point samples yippy divides
+the stored values by the cell area to recover intensity density. For means
+it multiplies by the area to recover integrals. The toy delivery passes no `checks`
 argument, so it has no interior check images, and the starter has
 {glue:text}`y_checks` of them plus {glue:text}`y_train` training images.
 
@@ -110,8 +111,8 @@ argument, so it has no interior check images, and the starter has
 
 `"auto"`
 : The sinchole reader serves reads when the delivery is a versioned sinc delivery and admission
-  succeeds, otherwise the blend backend with the reason recorded in
-  `table.interpolation_info`. Data errors (a corrupted hash, a header that
+  succeeds. A legacy package or an eligible full-grid failure can use blend,
+  with the reason recorded in `table.interpolation_info`. Data errors (a corrupted hash, a header that
   disagrees with the manifest, an unknown unit) always raise, even in auto
   mode, because they mean the files are wrong rather than that sinc is
   unavailable.
@@ -132,6 +133,9 @@ print(table.interpolation_info.effective)  # "sinc"
 print(table.interpolation_info.receipt_id)  # the admission receipt identity
 optics = TableOptics(table)  # what a camera reads
 ```
+
+Check `placed` before using `image`. `read_point` returns zeros where
+it cannot place a source, while a refused `sinchole` read returns NaNs.
 
 A quadrant delivery has no blend representation, so `"auto"` on a quadrant
 delivery either reads with sinchole or raises, and it never falls back.
@@ -243,11 +247,13 @@ nodes could support it ({doc}`../validation`).
 
 ## Options
 
-`SincOptions` selects a product and passes construction controls through to
-sinchole. The example narrows the permission region to a box inside the
-starter's served cell.
-
-This example needs a delivery on disk.
+For a multi-plane delivery select a plane when opening the package.
+`SincOptions` may repeat that selection. With `taps=None`, the router
+chooses seven prefiltered taps when every sampling ratio is at most 0.64
+and the raw profile otherwise. An explicit tap count from 5 to 10 requests
+prefiltering even when the grid is too coarse for it. A domain override must keep the
+original kind and boundary convention. The example assumes a point-sampled
+package with the starter's half-open box, stellar products, and sky products.
 
 ```python notest
 from yippy import open_yip, SincOptions
@@ -255,9 +261,12 @@ import sinchole as sc
 import jax.numpy as jnp
 
 options = SincOptions(
-    product_id="mono-000",  # required for multi-plane deliveries
+    product_id="mono-000",  # matches the plane selected below
     domain=sc.Domain(  # optional narrower permission region
-        "box", "closed", jnp.array([[3.85, 5.35], [4.1, 5.65]]), jnp.zeros(2)
+        "box",
+        "lower_closed_upper_open",
+        jnp.array([[3.85, 5.35], [4.1, 5.65]]),
+        jnp.zeros(2),
     ),
 )
 table = open_yip("path/to/delivery", product_id="mono-000").prepare(
@@ -269,11 +278,11 @@ A caller domain may narrow the delivery's served region and never widen it.
 Delivered independent checks that fall outside the narrower region are
 excluded, and the receipt lists them as excluded. A box such as
 $[-4, 4]^2$ would be a mistake for the starter: it lies outside the corner
-cell, so it would exclude every delivered check and serve nothing. Checks
+cell, so construction raises `ValueError`. Checks
 outside the delivery's own served region are a data error.
 
-The cell checks the narrow box against two positions, both inside the served
-cell.
+The cell below tests membership alone. Both points are away from the
+upper edges, so the closed box here gives the same answers.
 
 ```{code-cell} python
 narrow = sc.Domain(
@@ -286,12 +295,12 @@ for label, position in (("inside both", (3.9425, 5.415)), ("served cell only", (
 
 ## What yippy checks before routing
 
-Every declaration and integrity check runs before yippy decides between sinc
-and blend, so a damaged delivery cannot slip through a fallback.
+For a versioned delivery, yippy loads and validates the selected plane
+before allowing a fallback. Requesting blend on a quadrant fails immediately.
 
 The checks
-cover the SHA-256 hash of every referenced file (images, offsets, coordinate
-lists, independent checks, mirror checks and reports), agreement between FITS
+cover the required image and offset hashes, additional hashes supplied in
+`extensions.file_sha256`, report hashes, agreement between FITS
 headers and the manifest, the order of domain bounds, consistency of layout
 and reflection, a complete rectangle and authoritative integer indices.
 Missing physical metadata, such as the coordinate model or a premise, is
@@ -338,7 +347,7 @@ sees it, and which choices a user makes. The answers, filled in:
   for the starter), independent check images ({glue:text}`y_checks`) and
   mirror check images ({glue:text}`y_mirror`), and the legacy stellar and sky
   products that an optic needs.
-- **yippy checks** every hash, header, layout and metadata declaration before
+- **yippy checks** the required hashes, headers, layout, and declarations before
   it picks a backend, so a damaged delivery never reaches a fallback.
 - **The user chooses** `"blend"`, `"sinc"` or `"auto"`, and a quadrant
   delivery never falls back to blend.

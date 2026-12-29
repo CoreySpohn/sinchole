@@ -66,9 +66,10 @@ $\sigma_{\max}=\lambda_0/\lambda_{\min}$ sets the bandwidth. A filter with
 tails has no sharp shortest wavelength, so declare it as the wavelength below
 which the weighted flux fraction is less than a stated $\epsilon$, and write
 $\epsilon$ in the optical state beside the filter curve. The library fixes
-no value of $\epsilon$. A component beyond the edge is read at $\rho$ above
-0.76, and its error is at most its weight times the worst single-tone kernel
-error at that $\rho$. The figure plots that product for a tail carrying a
+no value of $\epsilon$. Shorter wavelengths increase $\rho$, possibly
+past 0.76. The following estimate treats the tail as a single unit-amplitude
+tone scaled by its flux fraction. It cannot bound the error of an image
+relative to its local peak. The figure plots that product for a tail carrying a
 fraction $10^{-3}$ of the flux, against the interior acceptance level of
 {glue}`level` of the local peak that {doc}`recipe-check-send` recommends. Look at
 where the curve crosses the dashed line.
@@ -167,8 +168,8 @@ glue("quad_nodes", str(v["training_nodes"]), display=False)
 
 That is a {glue:text}`full_nodes` node grid against {glue:text}`quad_nodes`, about four times
 the quadrant. The planner writes quadrant lists only, so write the full-grid
-training list by hand from the rule above, and `yippy-sinc validate` confirms
-the node count.
+training list by hand from the rule above, and check the planned limits separately.
+`yippy-sinc validate` checks completeness and the supplied positions.
 
 ### Why does a vortex need a symmetric pupil?
 
@@ -186,10 +187,12 @@ each channel is not. The schema has no polarization axis.
 
 ### Does a complex mask really break the quadrant?
 
-The claim is measured on the toy coronagraph. The cell gives the toy's focal
-mask a phase of 0.8 radians that grows as the square of the radius, a
-centrosymmetric but complex mask, and a vortex phase of charge 2, and admits a
-quadrant grid for each of five cases. The toy pupil that is shifted along $x$
+The claim is measured on the toy coronagraph. In the radial example the code
+subtracts the field through a disk weighted by $\exp(0.8i r^2)$, with $r$
+in disk radii. The net transmission inside the disk is therefore
+$1-\exp(0.8i r^2)$. The vortex example instead transmits
+$\exp(2i\theta)$ inside the disk. The cell tests five combinations of
+mask and pupil. The toy pupil that is shifted along $x$
 keeps one mirror and is the one-mirror case.
 
 ```{code-cell} python

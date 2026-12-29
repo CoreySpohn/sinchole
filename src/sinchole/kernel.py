@@ -91,9 +91,9 @@ class AbstractKernelProfile(eqx.Module):
 class KernelProfile(AbstractKernelProfile):
     """Fixed unnormalized W=16, beta=12 kernel with versioned floor semantics.
 
-    Admission supports spacings and nonzero origin magnitudes in [1e-6, 1e6],
-    box limit magnitudes <=1e6, and annular radii in [1e-6, 1e6] (inner zero
-    allowed). Query subnormal flushing then leaves nonzero differences and
+    For binary64 reads, admission supports spacings and nonzero origin magnitudes in
+    [1e-6, 1e6], box limit magnitudes <=1e6, and annular radii in [1e-6, 1e6]
+    (inner zero allowed). Query subnormal flushing then leaves nonzero differences and
     fmod remainders normal. Permitted quotients have magnitude <=2e12, below
     2**53, so the integer quotient and its negative-side correction are exact.
     Squared radius limits and boundary-scale coordinates neither underflow nor
@@ -282,8 +282,9 @@ def exact_quotient_floor_v1(query, origin, spacing):
         spacing: Node spacing, in the unit of ``origin``.
 
     Returns:
-        Float array, shaped like ``query``, of the integer floor of
-        (query - origin) / spacing.
+        Float array shaped like ``query``. Exact recovery assumes binary64
+        inputs in the supported range. Readers use host-computed edges for
+        queries represented in float32.
     """
     # For nonzero origins >=1e-6, adjacent cancellation is >=2**-73;
     # with zero origin, flushed nonzero q is normal. If |d| < h, r=d;
@@ -425,8 +426,8 @@ def stencil(query, origin, spacing):
 class Stencil(eqx.Module):
     """The taps of one read: per-axis nodes, weights and storage validity.
 
-    All three arrays are [2, taps], x axis first. ``nodes`` are signed int32
-    node indices, ``weights`` the working-precision one-dimensional weights (a read
+    For a two-axis read all three arrays are [2, taps], x axis first. ``nodes`` are
+    signed int32 node indices, ``weights`` the one-dimensional weights (a read
     weights the node pair (i, j) by ``weights[0, i] * weights[1, j]``), and
     ``valid`` marks nodes a table can serve: inside the stored extent, or with
     reflection inside it after taking the absolute index.

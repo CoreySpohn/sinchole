@@ -23,8 +23,8 @@ The cells for `plot_read`, `plot_residual`, `plot_check_residuals` and
 `plot_band_spectrum` run on the toy coronagraph in `docs/toy_coronagraph.py`
 of the repository (a Lyot coronagraph computed on the page, described on
 {doc}`theory/band-limits`). That file is documentation scaffolding and not part of the
-package: it supplies images and a delivery to draw. Every other cell needs
-only sinchole and eyepiece.
+package: it supplies images and a delivery to draw. To run the setup cell, put `docs` on the Python import path and install
+`hwostyle` alongside `sinchole[viz]`.
 :::
 
 ```{code-cell} python
@@ -95,9 +95,9 @@ plt.show()
 ## `plot_coverage`
 
 Stored nodes, mirrored nodes of a quadrant grid, the region where complete
-stencils exist (the served region of the {doc}`reference/glossary`), a domain
-and one read's stencil rectangle. Look at where the stencil rectangle sits
-against the region: a read is served only if the rectangle lies inside it.
+raw stencils exist, a domain outline, and one stencil rectangle. The query
+marker must lie in both the domain and the coverage region. The rectangle
+shows the nodes used by the query, which can extend outside the domain.
 
 ```{code-cell} python
 from optixstuff.grids import Frame
@@ -149,9 +149,10 @@ plt.show()
 
 ## `plot_check_residuals`
 
-The empirical evidence in an admission receipt: interior checks, mirror
+The plot has three rows for the evidence in an admission receipt, interior checks, mirror
 checks and axis invariance, with exact zeros gathered at the left edge as
-triangles. The dashed lines mark the target of $10^{-5}$ for the interior checks
+triangles. The toy supplies no interior `CheckSet`, so the top row is empty.
+The dashed lines mark the target of $10^{-5}$ for the interior checks
 and the symmetry tolerance of $10^{-6}$ for the other two
 ({doc}`validation`, {doc}`reference/numerical-contract`).
 

@@ -8,11 +8,11 @@ mystnb:
 
 # What does a refusal protect you from?
 
-A grid that is too coarse does not fail loudly. Its reads still return
-images, and each one is wrong by an amount nobody checks. Admission exists to
+An interpolant can produce plausible images even on a grid too coarse to
+resolve the declared band. Admission exists to
 catch that before the first read, and every read checks its own position
 too. Both report what went wrong as named reason bits. This page asks how
-the library decides from the spacing alone that a delivery is unusable, what
+the library uses the spacing and declared bandwidth to decide that a delivery is unusable, what
 it says when it refuses, and why every error bound is reported as unknown.
 
 :::{admonition} The question of this page
@@ -83,8 +83,8 @@ propagations by coarsening the spacing to $h=0.45$, which is $\rho=0.90$.
 
 The curve below is the central object of this page. It is the kernel's
 **worst-tone error**: the largest error the 32-tap kernel makes when it
-rebuilds a unit-amplitude single cosine, over every frequency the grid
-claims to hold, so it is an error divided by the signal's amplitude. The
+rebuilds a unit-amplitude single cosine, estimated on a grid of frequencies and query offsets
+across the declared band, so it is an error divided by the signal's amplitude. The
 horizontal axis is $\rho$, which grows with the spacing, and the vertical
 lines mark the margin and the Nyquist limit.
 
@@ -218,8 +218,12 @@ that names the fix.
 ## Which refusals can a delivery expect, and what fixes each?
 
 Every reason bit sinchole defines is listed below, generated from the
-`sc.Reason` enumeration so that no bit can be missing. The **When** column
-says where the bit can appear: at admission, at read time, at both, or
+`sc.Reason` enumeration so that no bit can be missing. Read the table for the raw profile. In the geometry rows, the positive
+range applies to spacing and to the magnitude of a nonzero origin. Full
+lattices can start at zero or negative coordinates. In `EMPIRICAL_ONLY`,
+checks mean interior checks. Mirror checks alone do not set the flag.
+For prefiltered reads the margin is 0.64 and coverage includes a six-node halo.
+The **When** column says where the bit can appear: at admission, at read time, at both, or
 reserved (defined, but never set by sinchole itself). A refusal can carry
 several reasons at once, and `sc.reason_names(bits)` lists them.
 
@@ -287,7 +291,9 @@ the receipt of what was checked.
 
 ## What does admission check, and in what order?
 
-Admission checks the memory estimate first. The remaining checks accumulate
+After checking the form of `provenance` and the rank of the image array,
+admission checks the memory estimate. Structural errors such as a wrong
+shape or dtype raise `ValueError` or `TypeError` directly. The remaining checks accumulate
 reasons into one report or are skipped once an earlier group has
 failed, as the flowchart shows.
 
@@ -309,9 +315,8 @@ flowchart TD
 
 1. **Memory.** An allocation estimate from the declared array sizes is compared
    with the `MemoryBudget`. A breach returns `MEMORY_LIMIT` alone, before any
-   other check and before anything large is allocated.
-2. **Semantic checks, accumulated together.** Structure (array shapes and
-   dtypes), metadata and the six premises with their evidence, geometry (a
+   semantic check or canonical reorder.
+2. **Semantic checks, accumulated together.** Metadata and the six premises with their evidence, geometry (a
    supported layout, a complete rectangle without duplicates, offsets within
    four ULPs of the declared lattice, values in the supported numeric range
    with `LAYOUT_UNSUPPORTED` and `GRID_NONUNIFORM` for violations), node
@@ -319,8 +324,7 @@ flowchart TD
    ($\rho=2(\lambda_0/\lambda_{\min})Lh$ for support width $L$; `NYQUIST_FAIL` when $\rho$ is
    not below 1 and `KERNEL_MARGIN_FAIL` when $\rho$ is above 0.76, using the
    shortest contributing wavelength and, if given, the campaign minimum), the
-   stencil minimum (`INCOMPLETE_STENCIL`) and the memory estimate again with
-   the full set of arrays. All reasons found here are reported together.
+   stencil minimum (`INCOMPLETE_STENCIL`) and the existence of a covered point. All reasons found here are reported together.
 3. **Symmetry.** For quadrant grids, the declared reflection, a tolerance no
    looser than $10^{-6}$, every mirror residual and every axis-invariance
    check, computed from the images. These run only if no earlier reason was
@@ -380,8 +384,7 @@ about the delivered model at specific positions, and the comparisons on
 {doc}`first-read` and {doc}`../validation` show what that evidence looks
 like, but neither is a bound at other positions. A bound requires an error
 model that can certify every term of the error budget, which sinchole does
-not have. The {doc}`../roadmap` describes the certificates that will change
-this.
+not have. The {doc}`../roadmap` describes a possible future certificate.
 
 ## What did this page establish?
 
@@ -391,8 +394,8 @@ give and in what order, and what it leaves unsaid. The answers, filled in:
 - **From spacing to refusal:** admission computes $\rho=2Bh$ from the declared
   support width and refuses above 0.76, because the kernel's worst-tone error
   rises by a factor near {glue}`a_growth_n` between $h=0.38$ and $h=0.45$.
-- **Reasons:** every bit of `sc.Reason` is in the table, and a refusal lists all
-  that apply.
+- **Reasons:** every bit of `sc.Reason` is in the table, and a refusal lists the
+  reasons found before checking stopped.
 - **Order:** admission checks the memory budget first, then semantic checks,
   then symmetry, then interior checks, as in the flowchart.
 - **Unsaid:** reads carry no certified bound, so the receipt's

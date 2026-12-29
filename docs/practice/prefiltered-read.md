@@ -51,23 +51,23 @@ Rokhlin 1993; Fessler and Sutton 2003; Barnett, Magland and af Klinteberg
 advance, store the filtered values, and read those with the bump.
 
 1. **At load.** Each delivered image stack is filtered along both source axes.
-   The results are the **coefficient images**, one for each node, held beside
-   the raw samples. The delivery file is unchanged: it still holds raw samples.
+   The results are the **coefficient images**, one for each node, held by the reader
+   in place of the raw samples. The delivery file is unchanged: it still holds raw samples.
 2. **Per read.** A read takes the `taps` nearest coefficient images along each
    axis and sums them with Kaiser-Bessel bump weights. With 7 taps that is 49
    images.
 
-The bump for `taps` nodes weights a node at signed distance $u$ node spacings
-from the query by
+At signed distance $u$ in node spacings, the unscaled bump is
 
 $$
 b(u)=\frac{I_0\!\left(\beta\sqrt{1-(2u/\mathrm{taps})^2}\right)}{I_0(\beta)}
 \quad\text{for } |u|<\mathrm{taps}/2,\qquad b(u)=0 \text{ otherwise},
 $$
 
-where $I_0$ is the modified Bessel function of order zero. The filter is the
-least-squares filter of smallest norm that makes the filtered-then-bumped
-read reproduce every cosine inside the declared band, and the shape parameter
+where $I_0$ is the modified Bessel function of order zero. The reader uses
+$b(u)/c$, where $c$ is the design's mean sum of bump weights over a cell.
+The minimum-norm least-squares filter approximates $c$ divided by the
+Fourier transform of the bump over the design band. The shape parameter
 $\beta$ is chosen for the band. Both are computed in float64 when the grid is
 admitted. The design band is the one at the shortest declared wavelength,
 where the image varies fastest with source position.
@@ -143,10 +143,10 @@ tap count, filter half-width in nodes, halo, the design band on each axis in
 cycles per node, the bump shape, and the tone errors. `tone_error_two_axis`
 is the figure listed above. The interior figures
 apply to reads far from the table's ends; the larger figures include reads
-near an end, where the filter is one-sided. `sample_gain` is the largest sum
-of the absolute weights that a read puts on the delivered samples along one
-axis: an error of at most $\epsilon$ in every sample can change a read by up
-to `sample_gain` times $\epsilon$ for each axis.
+near an end, where the filter is one-sided. The entries
+`sample_gain_x` and `sample_gain_y` give the largest sums of absolute
+sample weights found in the sweep. Their product estimates how much the
+two-axis read can amplify sample errors.
 
 The receipt identity includes the profile, so a grid admitted for 7 taps and
 the same grid admitted for 8 have different identities.
@@ -241,16 +241,15 @@ both reasons are reported.
 ## What does the prefiltered read give up?
 
 - **A lower spacing limit.** $\rho\le0.64$ instead of $0.76$: about 19 percent
-  more nodes on each axis for the same field.
+  more intervals per axis across the same field, before adding margins.
 - **A kernel error set by the tap count.** Seven taps are a few times
   $10^{-5}$ at the spacing limit and each further tap gains less than a
   decade. {doc}`../theory/kernel` measures the raw profile's worst-tone error
   for comparison.
-- **Small steps where the stencil moves.** The bump is cut at a small nonzero
-  value, $1/I_0(\beta)$, so a read changes by a step of about that size,
-  relative to the local intensity scale, when the query crosses the point
-  where the stencil shifts by one node ($4\times10^{-6}$ for 7 taps and
-  $5\times10^{-7}$ for 8 at $\rho=0.64$, less for a denser grid). The step is inside the recorded tone error. The read is
+- **Small steps where the stencil moves.** Just inside
+  the cutoff the weight approaches $1/(c I_0(\beta))$, and at the cutoff it
+  is zero. The step depends on the coefficient images at the stencil edges.
+  The tone sweep samples both sides of the switch. The read is
   differentiable in position between those points.
 - **The samples are not kept.** The reader holds the coefficient images in
   place of the raw samples, in the same dtype, so its `grid.intensity` is the
@@ -265,8 +264,8 @@ both reasons are reported.
 A disk or a field of planets is a sum of many reads. Because a prefiltered
 read is a weighted sum of coefficient images, the sum over sources can be
 regrouped by node: each source spreads its flux onto its 49 nodes, and the
-accumulated node amplitudes multiply the coefficient images once. The cost
-then follows the number of nodes the scene touches, not the number of sources.
+accumulated node amplitudes multiply the coefficient images once. The final contraction scales with the
+number of distinct stored nodes. Spreading the flux also depends on the raster size.
 
 `SceneRenderer` fixes that set of nodes when it is built, from positions that
 cover where the sources can be.
@@ -286,14 +285,15 @@ print(f"largest difference from the summed reads: "
 
 The render equals the flux-weighted sum of the 40 reads to rounding. Like a
 single read under JAX's 64-bit mode, it sums in float64 whatever the dtype of the
-samples, unless it
-is built with `accumulate="storage"`, which contracts a float32 table in
-float32 at about twice the speed.
+samples. To contract a float32 table in float32, use the constructor
+`sc.SceneRenderer(reader, 0, centers, accumulate="storage")`.
+The `from_raster` factory fixes the margin at zero and uses the default precision.
 
 - `render_raster(scene, x_lod, y_lod)` takes a scene image on a separable
   raster of source positions. A pixel with zero flux is padding and is ignored.
   Built with `sc.SceneRenderer(reader, 0, centers, margin_nodes=n)`, the raster
-  may move by `n` node spacings before the render refuses.
+  has `n` extra nodes of padding where coverage allows. All lit pixels
+  must still lie inside the domain and have complete stencils.
 - It returns an `ImageRead` in delivered units per unit flux. The whole image
   is refused if any lit pixel cannot be read. The error bound is unknown, as
   for a single read.

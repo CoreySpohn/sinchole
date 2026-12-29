@@ -76,20 +76,20 @@ images, one for each grid point (a **node**). Whatever fills the space
 between nodes puts its error straight into planet photometry. How well can
 the gaps be filled, and how would we know?
 
-**sinchole reads a planet's PSF at any position between the nodes of a
-delivered grid.** In {glue:text}`n_reads` checks it reproduced a direct
+**A read returns a planet's PSF where the delivery permits the position
+and the grid covers the full stencil.** In {glue:text}`n_reads` checks it reproduced a direct
 propagation to within {glue}`worst_all` of the planet's brightest nearby pixel
 (the local peak, defined under the figure below). That is a measured error,
 not a bound, and every read says so. When the grid does not meet the
 conditions the method needs, the read is refused with a stated reason.
 
-The method is the one sampling theory makes exact. A signal whose fastest
+The finite kernel approximates the infinite sum from sampling theory. A signal whose fastest
 oscillation is known (it is **band-limited**,
 {doc}`foundations/sampling`) is fully determined by samples taken densely
 enough, and each value between the samples is a sum of samples weighted by the
 **sinc** function ({doc}`foundations/sinc-interpolation`). The sinchole
 library does this with a tapered, 32-sample version of the sinc, checks
-before every use (**admission**) that the grid is dense enough, and refuses
+once at grid construction (**admission**) that the grid is dense enough, and refuses
 when it is not. It is written in [JAX](https://github.com/jax-ml/jax) and
 [Equinox](https://github.com/patrick-kidger/equinox). A node is one delivered
 image, the thing the foundations pages call a sample.
@@ -99,7 +99,7 @@ chosen from the optics, with independent checks and declarations
 ({doc}`practice/designers`). The starter delivery used on these pages is the
 first real grid built this way, the public LUVOIR-A apodized pupil Lyot
 coronagraph (APLC) propagated with physicaloptix on {glue:text}`n_nodes`
-nodes. Existing YIP packages (yippy input products, the FITS and CSV files
+nodes. Existing YIP packages (yield input packages, the FITS and CSV files
 that describe a coronagraph's off-axis PSFs) keep working with yippy's
 **blend interpolation**, a weighted sum of the four nearest delivered images
 each shifted to the query, and are not read by sinchole.
@@ -124,15 +124,15 @@ percent here and {glue:text}`blend_worst` percent at worst of the
 :::{admonition} Who can use this today
 :class: note
 
-- **Monochromatic, off-axis products only.** A read returns a planet PSF at
-  one wavelength. Stellar and sky products stay with yippy, and band-mean
+- **One off-axis product per read.** Select a monochromatic plane or
+  a fixed band mean by index. Stellar and sky products stay with yippy, and band-mean
   products are declared but not yet demonstrated.
 - **One real delivery exists.** The evidence is one design (the public
   LUVOIR-A APLC) read at {glue:text}`n_reads` positions, which include the
   {glue:text}`n_checks` independent starter checks, plus {glue:text}`n_mirror`
   mirror positions. The one-part-in-a-million figure is what those checks
   measured, not a bound: every read reports its error bound as unknown.
-- **The checks cover one cell.** All of them lie in one cell between nodes
+- **The interpolation checks cover one cell.** All interior checks and qualification reads lie in one cell between nodes
   near the design inner working angle ({glue:text}`iwa` $\lambda_0/D$, the
   separation at which the coronagraph is meant to start working). Measured per
   pixel against each pixel's brightest stored value, the worst error is about
@@ -190,7 +190,7 @@ flowchart LR
 Admission asks whether the grid is dense enough (the oversampling factor
 $\rho$ of {doc}`foundations/sampling` is at most 0.76), whether the symmetry
 it declares was checked, whether each declared physical premise comes with
-evidence, and whether the memory budget is met. A read is served only if its
+evidence, and whether the memory budget is met. For the raw profile a read is served only if its
 $32\times32$ stencil of nodes exists, and it is refused otherwise. A
 **Kaiser-sinc** read is the sinc of
 {doc}`foundations/sinc-interpolation` multiplied by a smooth taper
@@ -200,16 +200,17 @@ $32\times32$ stencil of nodes exists, and it is refused otherwise. A
   positions or from a positive quadrant with declared, independently
   checked mirror symmetry in both axes.
 - Admits a grid only if $\rho\le0.76$ on every axis, meaning the grid spacing
-  is at most 76 percent of the Nyquist spacing, the largest spacing at which
-  sampling is still exact. At that limit the 32-tap kernel's worst error on
+  is at most 76 percent of the Nyquist spacing, the spacing at which
+  a band-edge cosine has two samples per period. At that limit the 32-tap kernel's worst error on
   any single cosine inside the band is measured at about {glue}`floor_tone`.
-- Returns images in the delivered units with float64 arithmetic, under
+- Returns images in the delivered units with float64 arithmetic when x64 is enabled, under
   `eqx.filter_jit` and `jax.vmap`, at {glue:text}`ms_f32` ms per 128 by 128 PSF
   with float32 storage ({glue:text}`ms_f64` ms with float64 storage) in steady
   state, and {glue:text}`ms_batch200` ms per read in a batch of 200 positions,
   on a loaded laptop CPU.
-- Refuses with named reasons whenever a declaration is missing, a check
-  fails or a read falls outside the served region.
+- Refuses with named reasons whenever a declaration is missing, a symmetry check
+  fails, or a read falls outside the served region. Interior check errors
+  are recorded without applying an acceptance threshold.
 
 A second read profile trades accuracy for speed. It filters the grid once at
 load and then reads from a $7\times7$ block of filtered images instead of the
@@ -234,7 +235,7 @@ from the optics to the grid, and every delivery in these pages follows it.
    {glue:text}`h_plan` $\lambda_0/D$. The Nyquist spacing, at which $\rho=1$,
    is $1/(2B)$, here 0.5, so $\rho$ is also the ratio of the grid spacing to
    the Nyquist spacing.
-4. **Node count.** Serving positions up to $R$ along an axis needs
+4. **Node count.** Serving positions below $R$ along an axis needs
    $\lceil R/h\rceil$ nodes plus 16 for the stencil: for $R=4.18$ along $x$,
    {glue:text}`n_edge_x` plus 16 is 27.
 5. **Grid.** The nodes form a quadrant, $27\times31$ counting nodes along $x$

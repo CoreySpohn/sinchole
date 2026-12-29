@@ -51,8 +51,8 @@ class SceneRenderer(AbstractSceneOperator):
     scene, the flux-weighted sum of the reads of its sources, can be regrouped
     by lattice node: every source spreads its flux onto its taps with the
     read's own weights, and the folded node amplitudes multiply the coefficient
-    images once. The result equals the sum of the individual reads up to
-    floating-point rounding, at the cost of one pass over the touched nodes.
+    images once. For matching stencils and weights the default contraction agrees with
+    the sum of individual reads up to working-precision rounding.
 
     The touched nodes are fixed at construction, so every shape is static under
     jit. ``nodes`` lists them as signed lattice nodes relative to the touched
@@ -60,20 +60,20 @@ class SceneRenderer(AbstractSceneOperator):
     stored nodes they map to, in the storage dtype and unflipped, and
     ``lookup`` maps a signed node to its row (the row count marks an absent
     node). On a mirror-symmetric grid a signed node and its mirrors share one
-    stored row, so the table holds a quarter of the touched nodes: amplitudes
+    stored row, so up to four signed nodes share an image. Amplitudes
     fold per sign quadrant, one product contracts the four quadrants with the
     table, and the four partial images are flipped and added.
 
     ``accumulate`` sets the contraction arithmetic. ``"float64"`` accumulates
     in binary64 whatever the storage dtype, as a single read does; a narrower
     table is widened a block of detector columns at a time. ``"storage"``
-    rounds the amplitudes to the storage dtype and accumulates in it, about
-    twice as fast for a float32 table at the cost of float32 accumulation
-    (relative rounding of order 1e-7 times the square root of the node count).
+    rounds the amplitudes to the storage dtype and accumulates in it. This affects
+    the contraction only. The returned image has the reader's working dtype.
 
-    Rendering refuses the whole image when any contributing source cannot be
-    read. A source contributes when its flux, or its raster value, is nonzero;
-    zero-flux entries are padding and may hold any position.
+    With ``render_raster``, an unreadable nonzero source refuses the whole
+    image. Zero-flux entries are padding. With ``render``, unreadable cells
+    and nonfinite fluxes contribute zero, and a mask reports which positions
+    are readable.
 
     Attributes:
         reader: Prefiltered reader whose domain and coverage apply.
@@ -118,8 +118,8 @@ class SceneRenderer(AbstractSceneOperator):
                 touched nodes: the sources themselves, or the centers of the
                 raster pixels that can be lit. Every position must be readable.
             margin_nodes: Lattice nodes added around the touched set in every
-                direction, so positions may move by that many node spacings (in
-                a fit, for example) before a render refuses.
+                direction. Moving a source still requires permission and
+                full stencil coverage.
             accumulate: ``"float64"`` requires a binary64 reader; ``"storage"``
                 uses the table dtype. None uses the reader's working precision.
             scale: Constant that ``render`` multiplies into the image, for
@@ -376,7 +376,7 @@ class SceneRenderer(AbstractSceneOperator):
         """Render the flux raster of a source grid, scaled by ``scale``.
 
         Returns the finite image and the mask of cells that are readable: finite
-        coordinates, inside the domain, covered, with every tap stored. A lit
+        coordinates, inside the domain, covered, with every weighted tap stored. A lit
         cell outside the mask adds nothing.
 
         Args:
@@ -517,7 +517,7 @@ class _Fold(NamedTuple):
     Attributes:
         amplitudes: Folded node amplitudes, one row per sign group.
         lit: Cells with nonzero flux.
-        finite: Cells with finite coordinates.
+        finite: Cells with finite coordinates and flux.
         usable: Cells that are finite, in the domain, covered and stored.
         readable: Cells with finite coordinates that are also in the domain,
             covered and stored.

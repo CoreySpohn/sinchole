@@ -120,7 +120,7 @@ def plot_residual(
     imshow_kw=None,
     cbar_kw=None,
 ):
-    """Draw read error normalized by a fixed or truth-derived local peak.
+    """Draw (read - truth) divided by a fixed or truth-derived local peak.
 
     Args:
         read: ImageRead or two-dimensional read array.
@@ -149,7 +149,7 @@ def plot_residual(
 
     Raises:
         ValueError: Invalid images, geometry, peak, axes shape, or no pixel
-            centers within the requested source disk.
+            centers within a source disk used to calculate the peak.
 
     Example::
 

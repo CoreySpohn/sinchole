@@ -1,7 +1,7 @@
 """Deapodization filter design and the coefficient build for prefiltered reads.
 
-The kernel and its filters are those of ``hwoutils.short_read``, which every library
-reads band-limited samples with. This module applies them to a delivery: a stored
+The kernel and its filters come from ``hwoutils.short_read``. This module
+applies them to a delivery: a stored
 quadrant with its mirror images, the reads that a domain can make, and the figures
 that an admission records.
 
@@ -12,11 +12,11 @@ registration tau returns R(tau, f) times the tone, with
 
 where w is the bump over its scale and D_k is the transfer function of the
 filter that built coefficient node k. The tone error ``max |R - 1|`` over the
-admitted band and over every covered read is the design figure recorded with
+sampled frequencies and covered registrations is the design figure recorded with
 an admission. It is a property of the kernel under the declared band limit,
 not an error bound on a delivered image.
 
-Everything here runs eagerly in float64 on the host, once per load.
+Design and filtering run in float64 on the host. Axis designs are cached.
 """
 
 import math
@@ -58,8 +58,8 @@ class AxisDesign:
     ``direct`` [size, size] multiplies the stored samples and ``mirrored``
     [size, size] multiplies their detector-flipped images (None without
     reflection), so that coefficients = direct @ samples + mirrored @ flipped.
-    ``tone_error`` is the worst in-band tone error over every covered read the
-    served cells can make, edge reads included; ``interior_tone_error`` is the
+    ``tone_error`` is the largest in-band error sampled in the selected
+    cells, including covered edge reads. ``interior_tone_error`` is the
     figure of reads whose coefficient nodes all have the full filter half-width
     (equal to ``tone_error`` when the served cells hold no such read).
     ``sample_gain`` is the worst absolute weight sum that carries a stored-sample
@@ -72,7 +72,7 @@ class AxisDesign:
         band: Band edge, in cycles per node.
         beta: Kaiser-Bessel shape parameter, dimensionless.
         scale: Mean tap sum of the bump, dimensionless.
-        tone_error: Worst in-band tone error over every covered read,
+        tone_error: Largest sampled tone error over covered reads,
             dimensionless.
         interior_tone_error: Worst in-band tone error over interior reads,
             dimensionless.
@@ -391,6 +391,7 @@ def build_coefficients(intensity, designs, *, storage_dtype=None):
         Coefficients with the shape of ``intensity`` in the chosen storage precision.
 
     Raises:
+        TypeError: If storage is neither float32 nor float64.
         ValueError: If a coefficient overflows or underflows to zero in storage.
     """
     design_x, design_y = designs

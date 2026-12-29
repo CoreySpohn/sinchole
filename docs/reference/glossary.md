@@ -144,9 +144,9 @@ lattice
   an origin, a spacing per axis and a node count per axis.
 
 limit
-: The largest oversampling factor the kernel is admitted at, $\rho=0.76$.
-  Past it the kernel's worst-tone error rises by orders of magnitude, and
-  admission refuses with `KERNEL_MARGIN_FAIL`. See {doc}`../theory/kernel`.
+: The largest admitted sampling ratio, 0.76 for raw reads and 0.64 for
+  prefiltered reads.
+  Admission refuses a ratio above the selected limit with `KERNEL_MARGIN_FAIL`. See {doc}`../theory/kernel`.
 
 local peak
 : The largest directly propagated pixel value among pixel centers within
@@ -157,7 +157,8 @@ local peak
   checks recompute theirs from the images.
 
 margin
-: The room left under the limit: $0.76-\rho$. A grid with $\rho=0.719$ has a
+: For the raw profile the admission limit (kernel margin) is 0.76.
+  The remaining margin is $0.76-\rho$. A grid with $\rho=0.719$ has a
   margin of 0.041. A negative margin means the grid is refused.
 
 mean density
@@ -196,8 +197,8 @@ phase ramp
   the source position. See {doc}`../theory/band-limits`.
 
 pixel integral
-: A pixel value equal to the light falling on the whole pixel, the format a
-  real delivery should use. See {ref}`recipe-pixel`.
+: A pixel value equal to the light falling on the whole pixel, appropriate
+  for a fixed detector response. For `TableOptics` supply point samples. See {ref}`recipe-pixel`.
 
 point sample
 : A pixel value equal to the intensity at the pixel center. The toy images on
@@ -245,7 +246,7 @@ read
   image and a status, and a refused read returns NaN images and its reasons.
 
 reader
-: The code that interpolates, an `Interpolator`: it takes a query, picks the
+: An `Interpolator` or `PrefilteredReader`. It takes a query, picks the
   stencil, weights its taps and sums them. See
   {doc}`../foundations/sinc-interpolation`.
 
@@ -273,7 +274,8 @@ separable
 
 served region
 : Source positions where a read is permitted: inside the declared domain and
-  with all 32 by 32 stencil nodes present.
+  with the full stencil and any required halo present. The raw profile
+  uses 32 by 32 nodes.
 
 sinc
 : The function $\operatorname{sinc}(t)=\sin(\pi t)/(\pi t)$: 1 at zero and 0 at
@@ -281,13 +283,13 @@ sinc
   beyond. See {doc}`../foundations/sinc-interpolation`.
 
 source-dependent step
-: Any processing step that changes with source position (recentering, a
-  moving stamp); it breaks the band limit. See {doc}`../theory/band-limits`.
+: A processing step that changes with source position, such as recentering
+  a stamp. It can invalidate the declared bandwidth. See {doc}`../theory/band-limits`.
 
 spacing rule
 : The chain from support width $L$ to bandwidth $B=\sigma_{\max}L$, spacing
   $h\le0.76/(2B)$, node count $\lceil R/h\rceil+16$ per axis (where $R$ is the
-  largest position the delivery serves along that axis) and the delivered grid.
+  excluded upper limit of the positive quadrant along that axis) and the delivered grid.
   See {doc}`../theory/band-limits` and {doc}`../theory/quadrant-symmetry`.
 
 spectrum
@@ -339,7 +341,7 @@ unknown bound
 : No read has an error bound, and every read says so with `BOUND_UNKNOWN`.
 
 weight
-: The multiplier $\operatorname{sinc}(t-n)$, or in sinchole the Kaiser-sinc
+: The multiplier $\operatorname{sinc}(t-n)$, or in the raw profile the Kaiser-sinc
   kernel at that distance, that a sample $n$ receives for the query $t$. A
   read is the sum of every tap's sample times its weight. Weights alternate in
   sign, so some samples count negatively. See
@@ -350,8 +352,8 @@ window
   at the stencil edge instead of stopping abruptly. See {doc}`../theory/kernel`.
 
 worst-tone error
-: The largest error the kernel makes on a single cosine of size 1 at any
-  frequency up to $\rho/2$ cycles per sample. See {doc}`../theory/kernel`.
+: The maximum error for a unit cosine up to $\rho/2$ cycles per sample.
+  The examples estimate it on finite frequency and offset grids. See {doc}`../theory/kernel`.
 
 YIP
 : Yield input package: yippy's legacy directory of FITS and CSV files

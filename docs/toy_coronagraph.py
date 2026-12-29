@@ -222,11 +222,11 @@ def kernel_error(rho, kernel=None, trials=40):
 
     This is the largest error over 40 random draws, each a sum of twelve
     cosines, so it is a typical-signal measurement and not a worst case: use
-    ``kernel_error_worst`` for the worst case over every single tone. The signals
+    ``kernel_error_worst`` for a sweep of single tones. The signals
     are random band-limited sums (twelve cosines with frequencies up to
     ``rho / 2`` cycles per sample), sampled at the integers and rebuilt at
-    random offsets inside one cell. This is the dashed typical-signal curve
-    on the kernel page.
+    random offsets within half a sample of zero. The kernel page quotes
+    the results for two bandwidths.
 
     Args:
         rho: Oversampling factor; Nyquist is 1.
@@ -271,9 +271,9 @@ def kernel_error_worst(rho, kernel=None, n_freq=61, n_offset=41):
     A unit tone at frequency ``f`` cycles per sample is sampled at the
     integers and rebuilt at an offset ``q`` inside one cell. Maximized over the
     tone phase, the error is the magnitude of ``sum_k w(q - k) exp(2 pi i f k)
-    - exp(2 pi i f q)``. This returns the maximum of that magnitude over every
-    frequency up to ``rho / 2`` and every offset in one cell, which is the
-    worst case for a signal of unit amplitude in one tone.
+    - exp(2 pi i f q)``. The maximum is over a finite grid of frequencies
+    up to ``rho / 2`` and offsets in one cell. It estimates the worst error
+    for a signal of unit amplitude in one tone.
 
     Args:
         rho: Oversampling factor; Nyquist is 1.
@@ -283,7 +283,7 @@ def kernel_error_worst(rho, kernel=None, n_freq=61, n_offset=41):
         n_offset: Offsets per sweep, from 0 to 1 sample.
 
     Returns:
-        The worst absolute error for a unit-amplitude tone.
+        The largest sampled absolute error for a unit-amplitude tone.
     """
     import numpy as np
 

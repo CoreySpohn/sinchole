@@ -173,7 +173,8 @@ def estimate_memory(
     Source scratch reserves 192 bytes per possible node for indices (8), offsets
     (16), float64 index/displacement/expected/residual buffers (64), linear keys
     (8), occupancy (8), permutation (8), sort workspace (32), masks/casts (48).
-    Occupancy is allocated only when the declared cell count equals node count.
+    The occupancy allowance is conservative. Admission checks unique index
+    pairs and their range without allocating a dense occupancy array.
     Read scratch includes the tile, contractions, padded output carry, and one
     serial query chunk. Compiler workspace and caller-owned tables are external.
 
@@ -192,7 +193,7 @@ def estimate_memory(
     """
     pixels = math.prod(shape_yx)
     tile = min(tiling.pixel_tile, pixels)
-    # Eight ledger rows plus all scalar diagnostics accompany each image.
+    # Reserve eight rows of overhead in addition to the scalar diagnostics.
     result_bytes = pixels * 8 + 8 * (8 + 4 + 1) + 39
     output = queries * result_bytes
     resident = resident_bytes
@@ -352,7 +353,7 @@ class AbstractGridReader(eqx.Module):
         )
 
     def prepare(self, query) -> PreparedQuery:
-        """Resolve permission and tap selection in the input coordinate precision."""
+        """Check host positions in binary64 and JAX positions as represented."""
         xp = array_namespace(query)
         points = xp.asarray(query, dtype=np.float64 if xp is np else None)
         if points.shape[-1:] != (2,):
@@ -459,8 +460,8 @@ class AbstractGridReader(eqx.Module):
     def read(self, source_xy_lod: RealArray, product_index: I32) -> ImageRead:
         """Return one image; invalid runtime values refuse only their own lane.
 
-        Coordinates and weights use the reader precision. Exact quotient floors
-        determine every tap, including zero-weight endpoints.
+        Preparation selects taps before casting phases to the reader precision.
+        Coverage includes zero-weight endpoints and the profile's halo.
 
         Args:
             source_xy_lod: Source position (x, y), shape (2,), in

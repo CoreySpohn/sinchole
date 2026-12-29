@@ -248,8 +248,8 @@ planet position nearest the pixel. The right curve is the same data on a
 logarithmic axis. It shows a faint structure that the linear axis hides: the
 curve spans {glue:text}`t_decades` orders of magnitude, and it dips
 {glue:text}`t_ndips` times in the range plotted, about {glue:text}`t_dip_gap`
-$\lambda_0/D$ apart. Because the curve is an intensity, a field squared, a dip
-on a logarithmic axis is a place where the field passes through zero.
+$\lambda_0/D$ apart. A dip marks a small field magnitude. Sampling the intensity alone
+cannot establish that the field passed through zero.
 
 ## What this page established
 

@@ -221,8 +221,9 @@ factor of three of this estimate.
 
 The measure that follows is the **worst-tone error**: a single cosine of size 1
 and frequency $f$ is sampled at the integers and read back at a query, and the
-worst difference over every query position inside one cell, the interval
-between two samples, is the error. The figure plots it against $f$ for the
+maximum error over phase and position within a cell defines the error.
+The figure samples 501 frequencies and 41 offsets per cell, maximizing
+analytically over the phase of each cosine. The figure plots it against $f$ for the
 cut sinc (gray) and for the kernel (cyan). The top axis gives the same
 frequency as the oversampling factor $\rho=2f$ of
 {doc}`the sampling page <../foundations/sampling>`.
@@ -282,9 +283,9 @@ num("k_edge_est", f"{edge_est:.2f}")
 num("k_rho_est", f"{rho_of(edge_est):.2f}")
 ```
 
-Look at the cyan curve against the dotted yellow line. The kernel's error
-sits between {glue}`k_floor_lo` at $f=0$ and {glue}`k_floor` at $f=0.38$,
-near the yellow estimate of the previous section. The gray ripple of the cut sinc
+Look at the cyan curve against the dotted yellow line. At zero frequency the error is
+{glue}`k_floor_lo`, and its largest sampled value through $f=0.38$ is
+{glue}`k_floor`. At $f=0.38$ itself the error is about $1.1\times10^{-6}$. The gray ripple of the cut sinc
 peaks near {glue:text}`k_cut_015_pct` percent by $f=0.15$ and
 {glue:text}`k_cut_038_pct` percent by $f=0.38$. Past $f=0.38$ the kernel's error climbs: {glue}`k_at_040` at
 $f=0.40$, {glue}`k_at_045` at $f=0.45$ and {glue:text}`k_at_050` at the
@@ -292,9 +293,9 @@ Nyquist limit, the whole amplitude of the tone. The foundations figure of the
 bandwidth-0.5 row shows why that last value must be 1: a tone at the Nyquist
 limit can be zero at every sample.
 
-The taper has a price. Beyond $\rho=${glue:text}`k_cross_rho` the kernel's error
-is larger than the cut sinc's, so the repair buys a very small error inside
-the band and costs accuracy near the Nyquist limit.
+The first sampled crossing above $f=0.2$ occurs at
+$\rho={glue:text}`k_cross_rho`. Near the Nyquist limit the taper can
+increase the error relative to a simple cut.
 
 ```{dropdown} The estimate of where the floor ends
 Kaiser's design rules for filters give two numbers. His first rule relates
@@ -317,19 +318,19 @@ evidence.
 
 ## What margin does the kernel set?
 
-The error is flat enough up to $f=0.38$ and then climbs by a factor of
-{glue:text}`k_ratio` between there and $f=0.40$. sinchole therefore admits a
+At $f=0.40$ the measured error is {glue:text}`k_ratio` times the
+largest error sampled up through $f=0.38$. sinchole therefore admits a
 grid only when $\rho\le0.76$ on every axis, and calls 0.76 the **margin**. It
 is a chosen value: it is where the measured curve leaves its floor, and it
-matches the Kaiser estimate. Inside the margin the worst-tone error is at most
+matches the Kaiser estimate. Inside the margin the largest sampled tone error is
 {glue}`k_floor`. A smaller margin would lose nothing in accuracy but would
 demand a finer grid; a larger one would meet the climb. {doc}`../practice/admission`
 shows the refusal for a grid outside it.
 
-```{dropdown} Why the worst tone bounds every signal
+```{dropdown} How to use a single-tone error
 A signal that is a sum of tones is read as the sum of the tones' reads, so its
 error is at most the largest tone error times the sum of the tone sizes. The
-worst-tone error is therefore the guarantee for any signal of that bandwidth.
+exact maximum would give this bound. A finite sweep estimates that maximum.
 A random sum of twelve cosines does better, because its tones do not all err in
 the same direction: the worst of 40 such signals at $\rho=0.76$ errs by
 {glue}`k_random_76`, and at $\rho=1$ by {glue:text}`k_random_100`.
@@ -341,7 +342,7 @@ glue("k_random_76", tex(tc.kernel_error(0.76), 1), display=False)
 num("k_random_100", f"{tc.kernel_error(1.0):.2f}")
 ```
 
-The guarantee assumes a signal that is exactly band-limited, sampled on a
+The inequality assumes a signal that is exactly band-limited, sampled on a
 regular grid with no gaps, and read at a query whose whole stencil exists: at
 least 15 samples above the first node and more than 15 below the last. If the
 first assumption fails the error is no longer controlled. For the other two, the
@@ -351,8 +352,8 @@ means for a coronagraph pixel that varies over ten orders of magnitude.
 
 ## Try it
 
-1. Write the window as a function of $\beta$ (the formula above) and use it
-   as the `kernel=` argument of `tc.kernel_error_worst` for $\beta=8$. Predict
+1. Pass `kernel=lambda t: np.sinc(t) * kaiser(t, beta=8)` to
+   `tc.kernel_error_worst` to test the tapered sinc at $\beta=8$. Predict
    first, using Kaiser's rule: how high does the floor rise, and does the cliff
    move left or right?
    ```{dropdown} Hint
@@ -382,7 +383,7 @@ means for a coronagraph pixel that varies over ten orders of magnitude.
    $f_{\max}$.
 2. **Dense enough samples.** $\rho=2f_{\max}<1$.
 3. **Weights a program can afford.** The sinc times a Kaiser window, kept to 32
-   taps, holds the worst-tone error below {glue}`k_floor` while
+   taps, gives a maximum sampled tone error of {glue}`k_floor` while
    $\rho\le0.76$, and loses accuracy beyond it.
 :::
 
