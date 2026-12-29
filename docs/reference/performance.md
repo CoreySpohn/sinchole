@@ -55,7 +55,7 @@ display(Markdown(
     f"({f64['resident_mib']:.0f} MiB if stored as float64).\n"
     f"- Load: the machine was shared with other jobs (load average "
     f"{m['load_average_at_start'][0]:.1f} at the start and {b['load_average_after_reads'][0]:.1f} "
-    f"after the reads), so treat the timings as upper bounds on an idle machine. The float32 and "
+    f"after the reads), so these timings describe this run under load. The float32 and "
     f"float64 readers were timed in alternating rounds, and float64 came out faster here, "
     f"which is within what contention and memory traffic can do and is not a claim about the kernel.\n"
     f"- GPU: untested. No GPU number exists."
