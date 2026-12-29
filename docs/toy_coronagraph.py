@@ -109,7 +109,8 @@ def products_for(toy, *, identity="toy-lyot"):
 
     The declarations state what is true of the toy: a monochromatic product,
     point samples of intensity, an entrance support of width D in both axes,
-    and fixed linear optics after the source tilt.
+    and fixed linear optics after the source tilt. For this binary pupil the
+    peak per incident photon is the open area in units of D squared.
     """
     center = (toy.n_pix - 1) / 2
     pixels = PixelGrid(
@@ -123,8 +124,8 @@ def products_for(toy, *, identity="toy-lyot"):
     return sc.Products(
         pixels=pixels,
         normalization=sc.Normalization(
-            "incident_photon",
-            jnp.array([1.0]),
+            "unocculted_peak",
+            jnp.array([toy.pupil.mean()]),
             jnp.array([jnp.nan]),
             (),
             "toy-unocculted-peak",

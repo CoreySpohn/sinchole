@@ -315,7 +315,9 @@ print(f"pupil area = {pupil.sum() / n_pupil**2:.4f} D^2 (pi / 4 = {np.pi / 4:.4f
 
 The intensity over the whole focal plane therefore integrates to the pupil area
 in units of $D^2$, and the fraction in a pixel is the intensity integrated over
-the pixel, in $(\lambda_0/D)^2$, divided by that pupil area.
+the pixel, in $(\lambda_0/D)^2$, divided by that pupil area. This calculation
+starts with the squared field. For the toy's peak-normalized `psf`, multiply
+by the pupil area instead, as derived in {doc}`../theory/toy-coronagraph`.
 
 Most propagators return point samples at pixel centers, so integrate in the
 propagator by supersampling. Propagate on a grid $s$ times finer in each axis

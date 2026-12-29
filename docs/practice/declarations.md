@@ -64,7 +64,7 @@ print("Frame           :", frame.reference_wavelength_nm, "nm,", frame.diameter_
       frame.diameter_convention, "|", frame.coordinate_model)
 print("PixelGrid       :", pixels.shape, "center", jnp.asarray((pixels.center_x, pixels.center_y)),
       "pixel", jnp.asarray(pixels.basis)[0, 0], "lambda0/D,", products.measure)
-print("Normalization   :", norm.reference, "| conversion", norm.photon_conversion,
+print("Normalization   :", norm.reference, "| conversion", np.asarray(norm.photon_conversion),
       "| source", norm.provenance_id)
 print("Wavelengths     :", products.kind, products.wavelength_nm, "nm, shortest",
       products.sampling_min_nm, "nm")
@@ -232,7 +232,10 @@ as given.
   photons at a declared plane), a conversion per product, an optional
   uncertainty and the factors included. Conversions must be the same for
   every source position, since a source-dependent factor breaks the band
-  limit ({doc}`../theory/band-limits`).
+  limit ({doc}`../theory/band-limits`). The toy uses `unocculted_peak`.
+  Its conversion to photon density is the open pupil fraction, about
+  0.7830 per $(\lambda_0/D)^2$ for the default grid
+  ({doc}`../theory/toy-coronagraph`).
 
 Wavelengths
 : `kind` (`monochromatic` or `band_mean`), the product wavelengths and band
