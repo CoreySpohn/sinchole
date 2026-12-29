@@ -230,10 +230,10 @@ several reasons at once, and `sc.reason_names(bits)` lists them.
 ```{code-cell} python
 :tags: [remove-input]
 R = {
-    "LAYOUT_UNSUPPORTED": ("admission", "Lattice spacing or origin outside 1e-6 to 1e6, or a reflection kind that sinchole does not know", "Use a supported layout and values in range"),
+    "LAYOUT_UNSUPPORTED": ("admission", "Lattice spacing or magnitude of a nonzero origin outside 1e-6 to 1e6, or a reflection kind that sinchole does not know", "Use a supported layout and values in range"),
     "GRID_INCOMPLETE": ("admission", "Node indices are missing from the declared rectangle", "Deliver the complete rectangle"),
     "GRID_DUPLICATE": ("admission", "A node index appears twice", "Deliver each node once"),
-    "GRID_NONUNIFORM": ("admission", "Offsets disagree with the declared lattice beyond four ULPs, the origin or spacing is not finite and positive, or a quadrant grid does not start at zero", "Check the coordinate conversion, or pass `offset_original_dtype`"),
+    "GRID_NONUNIFORM": ("admission", "Offsets disagree with the declared lattice beyond four ULPs, the origin is nonfinite, the spacing is nonfinite or nonpositive, the axes are rotated or sheared, or a quadrant grid does not start at zero", "Check the coordinate conversion, or pass `offset_original_dtype`"),
     "DATA_INVALID": ("admission", "A node holds a non-finite or negative value, or the interior check set is malformed (empty, non-finite or negative images, missing identifiers) or has a position the reader refuses", "Repair the data or the check set"),
     "METADATA_MISSING": ("admission", "A premise, identity, provenance or shortest sampling wavelength is unknown or empty", "Supply the declaration, since sinchole never assumes a premise"),
     "METADATA_CONFLICT": ("admission", "Wavelengths, limits, the campaign minimum, the product kind or the domain contradict each other, or premise 6 is declared false", "Make the declarations agree"),
