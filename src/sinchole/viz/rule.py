@@ -57,14 +57,16 @@ def plot_spacing_rule(
         lattice: Optional PixelGrid or ``(origin_xy, spacing_xy, shape_yx)``
             tuple of a real delivery. Its x spacing replaces the rule's ``h``
             in the spacing panel, and its served half-width replaces
-            ``radius``. Without it the rule builds the square lattice itself.
+            ``radius``. Without it the rule builds a quadrant with one common
+            pitch and separate node counts for the two limits.
         support_width: Full illuminated width in units of D; overrides the
             value read from products. Default 1 when no products are given.
         sigma_max: Largest ratio of the reference to a contributing
             wavelength; overrides the products. Default 1.
         radius: Served half-width ``R`` in lambda_0/D, a number or an
             ``(R_x, R_y)`` pair. Ignored when a lattice is given.
-        margin: Largest oversampling factor the kernel admits.
+        margin: Ratio used to draw the rule, in (0, 1], by default 0.76.
+            This changes the plot only.
         ax: Single axes, turned into a strip of five inset panels.
 
     Returns:

@@ -6,7 +6,7 @@ kernelspec:
 
 # Reproducible stencils
 
-A read gathers the 32 nodes of its stencil along each axis
+A raw read gathers the 32 nodes of its stencil along each axis
 ({doc}`../foundations/sinc-interpolation`). Write $s$ for the query, $o$ for the
 lattice origin and $h$ for the node spacing, all in $\lambda_0/D$, and
 $t=(s-o)/h$ for the query measured in node spacings (the $t$ of the foundations
@@ -101,7 +101,7 @@ Two different failures appear. At 1.9 both Python and `jax.jit` round the
 quotient up to an integer the exact quotient does not reach. At 1.14, Python
 gets the exact answer and `jax.jit` does not, because compiled code on CPU
 replaces division by a constant with multiplication by its reciprocal, which
-rounds twice (the cell below shows it: `1.14 * (1 / h)` is exactly 3.0). The second failure is the dangerous one, because it makes the
+rounds twice (the cell above shows it, `1.14 * (1 / h)` is exactly 3.0). The second failure is the dangerous one, because it makes the
 answer depend on how the code was run.
 
 ## Which method puts each query in the right cell?
@@ -149,7 +149,7 @@ exact row at every double, in eager and in compiled code.
 
 ## The remainder gives the exact floor
 
-The sinchole reader computes the floor from the remainder instead of the quotient. It
+For binary64 coordinates the reader computes the floor from the remainder instead of the quotient. It
 forms $d=s-o$ once, takes the C `fmod` remainder $r=\operatorname{fmod}(d,h)$,
 which takes the sign of $d$ and is computed exactly, recovers the integer quotient as
 $\operatorname{round}((d-r)/h)$ (a division whose exact result is an integer

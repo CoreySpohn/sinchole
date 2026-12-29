@@ -43,6 +43,9 @@ bs32_first = f32["batch_small_first_call_seconds"]
 
 ## Where the numbers were taken
 
+The recorded load describes the run. There is no paired idle-machine
+measurement, so the table cannot establish an upper limit on idle time.
+
 ```{code-cell} python
 :tags: [remove-input]
 display(Markdown(
@@ -52,7 +55,7 @@ display(Markdown(
     f"({f64['resident_mib']:.0f} MiB if stored as float64).\n"
     f"- Load: the machine was shared with other jobs (load average "
     f"{m['load_average_at_start'][0]:.1f} at the start and {b['load_average_after_reads'][0]:.1f} "
-    f"after the reads), so treat the timings as upper bounds on an idle machine. The float32 and "
+    f"after the reads), so these timings describe this run under load. The float32 and "
     f"float64 readers were timed in alternating rounds, and float64 came out faster here, "
     f"which is within what contention and memory traffic can do and is not a claim about the kernel.\n"
     f"- GPU: untested. No GPU number exists."
@@ -157,8 +160,8 @@ taken", and the output of a batch dominates everything else.
 
 The prefiltered profile ({doc}`../practice/prefiltered-read`) sums 49 or 64
 filtered images where the raw read sums 1,024. No benchmark of it on the
-starter delivery exists, because that delivery is sampled at the raw limit
-and the prefiltered profile needs a denser grid. The cell below instead times
+starter delivery exists, because the declared ratios on both axes exceed
+0.64, the prefiltered limit. The cell below instead times
 both profiles on the toy coronagraph of the theory pages, a quadrant of 41 by
 41 nodes at a spacing of 0.32 $\lambda_0/D$ with 96 by 96 pixel images in
 float64 storage. It runs when this page is built, so its numbers belong to
@@ -230,11 +233,9 @@ display(Markdown(
 ))
 ```
 
-The gain is smaller than the ratio of image counts, 1,024 to 49, because
-both reads also pay for the result and its diagnostics, and because a
-quadrant read gathers mirrored images one by one. Admission and load take
-longer for the prefiltered profile: they design the filter and build the
-coefficient images, once per grid. The accuracy given up for the speed is on
+Compare the measured speed ratio with the ratio of image counts, 1,024 to 49.
+The timings include gathering and contracting the images. Prefiltered load
+time includes designing the filter and building coefficient images. The accuracy given up for the speed is on
 {doc}`../practice/prefiltered-read`.
 
 ## What to take from this

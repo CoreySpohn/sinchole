@@ -9,7 +9,13 @@ from sinchole.kernel import KernelProfile
 
 
 def plan_radial_checks(count, limit, kind, spacing, seed):
-    """Stratify the served radius into ``count`` shells, one off-node check each."""
+    """Draw one positive-quadrant check per radial interval.
+
+    For an annulus, pass the outer radius as ``limit[0]``. The inner radius
+    is zero. For a box, the two limits scale the x and y coordinates of a
+    unit quarter disk. Limits and spacing are in reference lambda/D.
+    Failure to place a check in 100 attempts raises ValueError.
+    """
     rng = np.random.default_rng(seed)
     golden = (math.sqrt(5.0) - 1.0) / 2.0
     phase = float(rng.uniform())
@@ -55,7 +61,10 @@ def plan_sampling(
 
     The positive quadrant serves half-open limits along both axes. The upper
     coverage margin comes from the selected kernel, including its filter halo.
-    Small limits get the fewest nodes that the kernel admits.
+    Small limits get the fewest nodes that the kernel admits. Supply two
+    positive finite limits in reference lambda/D. The returned spacing is
+    a scalar in that unit. Ratios, cells, and nodes are in (x, y) order.
+    Reverse the node pair for the shape passed to ``source_grid``.
     """
     profile = KernelProfile() if profile is None else profile
     if len(limits_lod) != 2 or not all(math.isfinite(v) and v > 0 for v in limits_lod):
@@ -83,7 +92,11 @@ def plan_sampling(
 
 
 def plan_mirror_bases(cells_xy, nodes_xy):
-    """Choose interior, axis and outer-edge nodes for reflection checks."""
+    """Return distinct (ix, iy) bases near the origin, limits, axes, and edges.
+
+    Both count pairs are in (x, y) order. Small grids may have fewer than
+    eight distinct bases.
+    """
     # The origin is its own mirror image, also where one cell holds the whole field.
     jx, jy = (max(n - 1, 1) for n in cells_xy)
     nx, ny = nodes_xy
@@ -104,7 +117,9 @@ def plan_cell_checks(spacing_lod, limits_lod, kind):
     """Place sixteen off-node checks in the served part of the outermost box cell.
 
     A check beyond the limits is a read that admission refuses, so in a cell that a
-    limit cuts, the checks keep to the part below it.
+    limit cuts, the checks keep to the part below it. Supply the spacing
+    and (x, y) upper limits in reference lambda/D. The result lists (x, y)
+    positions with x varying fastest. Only ``kind="box"`` is accepted.
     """
     if kind != "box":
         raise ValueError("the cell check layout needs two limits (a box)")

@@ -7,9 +7,9 @@ two-axis detector reflection.
 
 Admission verifies geometry, physical premises, declared bandwidth, sampling
 margins and allocation estimates. It does **not** certify optical accuracy.
-Sampling reads retain the delivered units and signed excursions, with unknown
-error bounds (`+inf`). Independent check residuals are empirical diagnostics.
-Bounded-policy reads always refuse in this version.
+Reads retain the delivered units and signed excursions. Every `ImageRead`
+sets `Reason.BOUND_UNKNOWN` in `reason_bits`. It carries no numerical
+error bound. Independent check errors are empirical diagnostics.
 
 Documentation: <https://sinchole.readthedocs.io>.
 
@@ -24,6 +24,10 @@ checks. A scene that explicitly requests `accumulate="float64"` raises
 weight, DC, flux or photon-unit normalization.
 
 ## Minimal example
+
+Positions and node indices are ordered `(x, y)`, while an array shape
+lists rows before columns. The source lattice describes planet positions,
+and the detector grid describes pixels within each image.
 
 This synthetic constant field supplies explicit physical declarations. Real
 products must supply their own provenance and justified support extents.
@@ -110,23 +114,21 @@ taps before the map. Pass one element to `reader.read_prepared(query, index)`
 on the same geometry. A change of lattice, domain, reflection, precision
 or kernel requires fresh preparation.
 
-`read_batch(reader, positions, product_indices)` accepts float64 `[Q,2]`
+`read_batch(reader, positions, product_indices)` accepts float32 or float64 `[Q,2]`
 positions and int32 `[Q]` product indices. It maps serial chunks and retains
 static metadata without batching it. Empty batches perform no interpolation.
 `eqx.filter_jit` and outer `jax.vmap` are supported; outer mapped dimensions
 require caller memory accounting. Re-admit modified samples before public
-reuse so provenance and empirical evidence remain valid. Same-shape array leaf
-replacement without readmission does not recompile. A readmitted product has a
-content-bound static `receipt_id` and compiles once for that identity; changing
-its content or provenance creates a new identity and compilation. Strings are
+reuse so provenance and empirical evidence remain valid. Changing only
+dynamic array values preserves the trace when shapes and dtypes stay fixed. A new admission with changed content or
+provenance changes the static `receipt_id` and can trigger recompilation. Strings are
 static metadata.
 
 ## Numerical contract
 
 The profile combines `kaiser_w16_beta12_raw_v1` with
-`exact_quotient_floor_v1`. Queries flush subnormals to signed zero with integer
-bit operations. After one rounded subtraction `d = q - origin`, an IEEE
-remainder determines the exact-real quotient floor. The signed stencil is
+`exact_quotient_floor_v1`. For binary64 queries the reader flushes subnormals to zero. After one rounded subtraction `d = q - origin`, the signed
+`fmod` remainder determines the exact-real quotient floor. The signed stencil is
 `floor - 15` through `floor + 16`. Kernel phases use the reader precision.
 All taps, including zero-weight endpoints, must be present. Permission is
 checked at the original signed query. Within a few ulps of an annular edge,
@@ -157,7 +159,7 @@ corner rays, side intersections and axis crossings using host membership
 and the exact floor rule. The finite candidate list may refuse an unresolved
 exotic intersection with `INCOMPLETE_STENCIL`; it never expands the domain.
 
-Quadrants require origin `(0,0)`, at least 17 nodes per axis, an axis-aligned
+Raw-profile quadrants require origin `(0,0)`, at least 17 nodes per axis, an axis-aligned
 detector centered at `((nx-1)/2,(ny-1)/2)`, and a `MirrorCheckSet`. Mirror checks
 contain signed coordinates, signed int32 node indices, independent images,
 product indices and a provenance ID. Each product needs x-negative,
@@ -169,10 +171,9 @@ satisfy `0 < tolerance <= 1e-6`. A larger tolerance refuses with
 `check_passed` flags have no authority. Local peaks include pixel centers
 within radius 1 in reference angular units. A stored-axis image whose source
 lies farther than that from every pixel center (a halo node beyond the
-detector) is measured against its own maximum instead, which is below its
-off-frame peak and so stricter. A nonzero discrepancy without a positive
-reference refuses. The host receipt records `axis_exact` independently and
-uses NaN in `axis_relative` where no positive reference exists. An axis image
+detector) is measured against its own maximum instead. An axis discrepancy requires a reference at least as large
+as the smallest normal value in the sample dtype. Otherwise the receipt
+stores NaN in `axis_relative`. It records `axis_exact` independently. An axis image
 passes if exactly invariant OR if its relative residual is within tolerance.
 Full grids
 require reflection kind `none` and no mirror checks.
@@ -187,20 +188,21 @@ keys, are retained verbatim in the host receipt and hashed into its identity.
 This is a preservation channel, not validation of the supplied physical claims.
 
 Memory budgets cover native resident samples, admission staging/reorder,
-output leaves and estimated tiled scratch. Admission uses numerical linear
-indices and occupancy counts, with no source-sized Python tuple/set storage.
-The estimate includes coordinate/index casts, residual arrays, linear indices,
-occupancy, sorting/permutation and canonical reorder. Source count is bounded
-conservatively from sample bytes assuming one float32 product, independently
-of detector pixel count. Hashing and sample validation use bounded blocks. They are allocation estimates, not
-measured compiler-workspace or whole-process peak-memory guarantees. The
+output leaves and estimated tiled scratch. Admission checks unique index pairs and sorts by linear
+index, with no source-sized Python tuple/set storage.
+The estimate allows for coordinate and index casts, residual arrays, linear
+indices, occupancy, sorting, and canonical reorder. The upper estimate of
+the source count is `resident_bytes // (4 * ny * nx)`, assuming one float32
+product with `ny` detector rows and `nx` columns. Hashing and sample validation
+use bounded blocks. Compiler workspace and whole-process peaks are outside
+these estimates. The
 library does no file I/O, spectral interpolation, fallback interpolation or
 certificate evaluation.
 
 ### Prefiltered profile
 
-`PrefilteredKernelProfile(taps=7)` (`kaiser_bessel_prefiltered_v1`) is a
-faster, less accurate profile for the same grids. Admission with
+`PrefilteredKernelProfile(taps=7)` (`kaiser_bessel_prefiltered_v1`) uses a
+shorter stencil on grids that meet its sampling and coverage limits. Admission with
 `profile=...` designs a minimum-norm least-squares filter for the declared
 band, in binary64. Constructing a `PrefilteredReader` filters the samples once
 along both source axes into coefficient images (admission builds them too,
@@ -216,18 +218,20 @@ quadrants).
 `Receipt.kernel_design` records the tap count, filter half-width, halo, design
 band, bump shape, sampled worst tone errors and sample gain (the largest
 absolute weight sum a read puts on the samples of one axis). Those figures are
-sampled maxima for the kernel, not error bounds: no read has one. The bump is cut at a small nonzero
-value, so a read steps by about `1/I0(beta)` of the local scale (at most 4e-6
-for 7 taps) where its stencil moves by one node. The reader keeps the
+sampled maxima for the kernel, not error bounds: no read has one. The normalized weight approaches `1/(I0(beta) * scale)` from inside
+the bump and is zero at the cutoff. The resulting step depends on the
+coefficient values. The reader keeps the
 coefficients in place of the samples (its `grid.stored` is
 `"prefiltered_coefficients"`), so resident memory stays at one table.
 
 `SceneRenderer(reader, product_index, source_xy_lod, margin_nodes=1,
 accumulate=None)` renders a raster of sources as one contraction over the
-coefficient images they touch, with `render_raster(scene, x_lod, y_lod)`. On a mirror-symmetric grid it holds one
-quarter of the touched images and flips four partial images. With x64 enabled,
-the default contraction uses binary64 for either storage dtype. The result
-equals the flux-weighted sum of single reads to binary64 rounding.
+coefficient images they touch, with `render_raster(scene, x_lod, y_lod)`. On a mirror-symmetric
+grid it keeps one row per distinct pair of absolute node indices, then combines
+four partial images with the appropriate detector flips. With x64 enabled,
+the default contraction uses binary64 for either storage dtype. For the
+same stencils and weights, the result agrees with the flux-weighted sum of
+single reads to binary64 rounding.
 With x64 disabled, the default uses storage precision. To require binary64,
 pass `accumulate="float64"`. To contract a float32 table in float32 even
 with x64 enabled, pass `accumulate="storage"`.

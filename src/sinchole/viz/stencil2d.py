@@ -41,8 +41,8 @@ def plot_stencil_2d(
         profile: Raw KernelProfile of a lattice source. A prefiltered profile
             needs its reader, which holds the designed band.
         quadrant: Lattice source only (a reader supplies it). The lattice stores
-            only the positive quadrant. Taps at negative nodes are hollow (they
-            exist only by symmetry) and mirrored nodes are drawn as dim dots.
+            only the positive quadrant. Mirrored nodes appear as dim dots.
+            Only taps outside the reflected table are hollow.
             Requires a zero lattice origin. Default False.
         order: ``"spatial"`` counts taps row by row, ``"weight"`` by decreasing
             weight magnitude, so the first taps counted are the ones that matter.
@@ -62,7 +62,8 @@ def plot_stencil_2d(
     Raises:
         TypeError: ``profile`` is not a kernel profile.
         ValueError: Invalid lattice, query, order, counts, axes shape, or
-            a profile with a reader or none with a lattice.
+            a profile or quadrant flag with a reader, no profile with a
+            lattice, a prefiltered profile without a reader, or an invalid fold.
 
     Example::
 

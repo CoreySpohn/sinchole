@@ -132,7 +132,7 @@ class Products(eqx.Module):
             product, in nm, shape (n_products,).
         campaign_sampling_min_nm: Campaign minimum wavelength, in nm; NaN if
             none was declared. Scalar.
-        support_extent_xy: Support extents (x, y) per product, shape
+        support_extent_xy: Full pupil widths (x, y) in diameters per product, shape
             (n_products, 2).
         support_evidence: Evidence code of the support per product, shape
             (n_products,).
@@ -220,9 +220,8 @@ class Reflection(eqx.Module):
     Axis evidence records exact native-value identity separately from relative
     residuals. An axis image whose source lies more than 1 lambda/D from every
     pixel center (a halo node beyond the detector frame) has no local peak, so
-    its residual is relative to the image's own maximum, which is below the
-    off-frame peak and therefore stricter. Without a positive denominator, only
-    exact identity passes.
+    its residual uses the image maximum. If the reference is smaller than
+    the smallest normal value in the sample dtype, only exact identity passes.
 
     Attributes:
         kind: Reflection kind, "none" or "two_axis_pixel_flip_v1".
@@ -314,7 +313,7 @@ class SampledGrid(eqx.Module):
 
 
 class CheckSet(eqx.Module):
-    """Independent off-node images and optional independently supplied core peaks.
+    """Independent check images and their supplied core peaks.
 
     Attributes:
         source_xy_lod: Check source coordinates, shape (n_checks, 2), in lambda/D.
@@ -322,7 +321,8 @@ class CheckSet(eqx.Module):
             the delivered units.
         product_index: Product of each check, shape (n_checks,).
         core_peak: Independently supplied core peak per check, shape
-            (n_checks,), in the delivered units.
+            (n_checks,), in the delivered units. Use NaN for an unknown
+            peak. A finite peak must be positive.
         provenance_id: Identifier of the provenance record.
         reference_method_id: Identifier of the reference method.
         target_id: Identifier of the error target.
@@ -612,8 +612,7 @@ def _axis_residuals(images, sources, coordinates, axis):
     peaks = np.where(
         np.any(selected, axis=(1, 2)),
         np.max(np.where(selected, images, -np.inf), axis=(1, 2)),
-        # Sources beyond the frame have no in-stamp peak; the image maximum is
-        # below theirs, so the relative residual is the stricter one.
+        # Use the image maximum only if the local disk contains no pixel.
         np.max(images, axis=(1, 2)),
     )
     flipped = images[:, :, ::-1] if axis == 0 else images[:, ::-1, :]

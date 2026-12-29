@@ -14,7 +14,7 @@ specification a test or a downstream library can rely on.
 
 ## Kernel and stencil
 
-The kernel profile is `kaiser_w16_beta12_raw_v1`. It is the cut and tapered
+The default kernel profile is `kaiser_w16_beta12_raw_v1`. It is the cut and tapered
 sinc of {doc}`../foundations/sinc-interpolation`, where a sample $n$ receives
 the weight $w(t-n)$ for a query $t$. Writing $u=t-n$ for the signed distance
 in node spacings from the sample to the query, the weight of that tap is
@@ -78,18 +78,19 @@ glue("c_negative", f"{(weights < 0).sum()}", display=False)
 For the query $s=${glue:text}`c_query` at spacing $h=0.38$, $t=${glue:text}`c_t`,
 so the stencil holds {glue:text}`c_count` taps from node {glue:text}`c_first` to
 node {glue:text}`c_last`. The library weights match the formula to
-{glue:text}`c_diff`, they sum to {glue:text}`c_sum`, so a constant signal is reproduced to about
-that accuracy, the largest weight is
+{glue:text}`c_diff`. Their sum rounds to {glue:text}`c_sum` at six decimal
+places. A constant signal is multiplied by the unrounded sum. The largest weight is
 {glue:text}`c_max`, and {glue:text}`c_negative` of them are negative.
 
 ## Floor rule
 
-The floor rule is `exact_quotient_floor_v1`. Subnormal queries (numbers
-smaller than the smallest normal float64) flush to signed zero with integer bit
-operations, the difference $d=s-o$ is formed once, and the C `fmod`
+The floor rule is `exact_quotient_floor_v1`. For binary64 queries, subnormal
+coordinates flush to zero. The difference $d=s-o$ is formed once, and the C `fmod`
 remainder $r=\operatorname{fmod}(d,h)$, which takes the sign of $d$ and is
 exact in binary floating point, determines the floor of the exact real quotient: $n=\operatorname{round}((d-r)/h)$,
-minus one when $r\ne0$ and $d<0$. Kernel phases use division at the reader precision. The reason this matters is on {doc}`stencil-floor`.
+minus one when $r\ne0$ and $d<0$. The reader stores phases in its working precision.
+For float32 JAX queries it searches stencil boundaries calculated on the
+host for the represented coordinates. The reason this matters is on {doc}`stencil-floor`.
 
 ## Supported numeric range
 
@@ -100,7 +101,7 @@ $[10^{-6},10^{6}]$, with zero allowed only for the inner radius. Admission
 refuses out-of-range lattice metadata with `LAYOUT_UNSUPPORTED` and
 out-of-range domain metadata with `METADATA_CONFLICT`.
 
-Inside this range the floor rule is exact. After the subnormal flush, a
+Inside this range the binary64 floor rule is exact. After the subnormal flush, a
 nonzero difference $s-o$ and a nonzero remainder are normal numbers:
 cancellation near a nonzero origin and remainders at or above the minimum
 spacing have binary resolution of at least $2^{-73}$ (a spacing of at least
@@ -135,7 +136,7 @@ intersection that the finite candidate list cannot resolve refuses with
 
 ## Quadrant grids
 
-A quadrant grid has origin $(0,0)$, at least 17 nodes per axis (a read at the
+With the raw profile, a quadrant grid has origin $(0,0)$, at least 17 nodes per axis (a read at the
 origin needs nodes 0 through 16, and negative nodes are read from their
 mirrored positives; a full signed grid needs a complete 32-node stencil, so at
 least 32 per axis), an axis-aligned detector of `nx` by `ny` pixels centered
@@ -157,14 +158,12 @@ direct pixel value among pixel centers within radius 1 $\lambda_0/D$ of the
 source). `Reflection.tolerance` may be stricter, $0<\text{tolerance}\le10^{-6}$.
 A looser tolerance refuses with `SYMMETRY_UNSUPPORTED` before any comparison.
 An axis image passes if it is exactly invariant, or if its relative residual
-against a positive reference is within tolerance, and a nonzero discrepancy
-without a positive reference refuses. The reference of an axis image is its
-local peak, or its own maximum when its source lies more than 1 $\lambda_0/D$
-from every pixel center (a halo node beyond the detector); that maximum is
-below the off-frame peak, so the test is stricter. The receipt records
-`axis_exact` separately and stores NaN in `axis_relative` where no positive
-reference exists. Full grids require reflection kind `none` and no mirror
-checks.
+against a positive normal reference is within tolerance. Use the maximum
+of the whole axis image if no pixel center lies within the local disk.
+A reference below the smallest normal value in the sample dtype gives NaN
+in `axis_relative`, so only `axis_exact` can pass that image. Mirror checks
+always require a positive local peak. Full grids require reflection kind
+`none`, both flags in `axes` false, and no mirror checks.
 
 ## Sampling admission
 
@@ -197,9 +196,9 @@ the raw profile are these.
 - **Weights.** A tap at signed distance $u$ has weight
   $I_0\!\left(\beta\sqrt{1-(2u/\mathrm{taps})^2}\right)/\left(I_0(\beta)\,c\right)$
   for $|u|<\mathrm{taps}/2$ and zero otherwise, with the shape $\beta$ and the
-  normalization $c$ of the design. The weight at the cut is $1/(I_0(\beta)\,c)$,
-  not zero, so a read is discontinuous by about that fraction where the
-  stencil moves by one node.
+  normalization $c$ of the design. Just inside the cut the weight
+  approaches $1/(I_0(\beta)\,c)$. At the cut it is zero. The resulting step
+  depends on the coefficients at the stencil edges.
 - **Coefficients.** The read applies the weights to coefficient images, the
   samples filtered along both source axes with the minimum-norm least-squares
   filter for the design band. The filter half-width is 12 nodes for 7 taps
@@ -230,23 +229,25 @@ the raw profile are these.
   off-node positions are evaluated with prefiltered reads. Mirror checks
   compare stored samples, as for the raw profile, and do not use the profile.
 - **Readers.** `PrefilteredReader` requires a grid admitted with the same
-  profile, and `Interpolator` requires one admitted with the raw profile.
+  profile, and `Interpolator` accepts the raw profile or an empty `profile_id`.
   Both require a grid that stores samples. A `PrefilteredReader` keeps its
   coefficients in place of the samples: its `grid.intensity` is the
   coefficient table and its `grid.stored` is `"prefiltered_coefficients"`.
 - **Scenes.** `SceneRenderer(reader, product_index, source_xy_lod,
-  margin_nodes=1, accumulate="float64")` renders `render_raster(scene, x_lod,
+  margin_nodes=1, accumulate=None, scale=1.0)` renders `render_raster(scene, x_lod,
   y_lod)` as one contraction over a node set fixed at construction. On a
-  mirror-symmetric grid the table holds one image per stored node, a quarter
-  of the touched signed nodes; amplitudes fold per sign quadrant and the four
-  partial images are flipped and added. With `accumulate="float64"` node
+  mirror-symmetric grid, up to four signed nodes share one stored row.
+  The renderer combines the four partial images with the corresponding flips. With
+  `accumulate="float64"` node
   amplitudes and the contraction are binary64 for float32 and float64
   storage alike (a float32 table is widened 1,024 detector columns at a
-  time), so the result equals the flux-weighted sum of the single reads to
-  binary64 rounding. With `accumulate="storage"` amplitudes are rounded to
+  time), so for matching stencils and weights the result agrees with the
+  flux-weighted sum of the single reads to binary64 rounding. With `accumulate="storage"` amplitudes are rounded to
   the storage dtype and the contraction accumulates in it. The whole image is
   refused when any source with nonzero flux cannot be read or lies outside
-  the node set.
+  the node set. `render(flux, grid)` skips unreadable cells
+  and nonfinite fluxes, applies `scale`, and returns the image and a mask
+  of readable positions. Only `render` applies `scale`.
 - **Memory.** The resident estimate is one table, the coefficients, which
   replace the samples. Scratch counts one `taps` by `taps` block of images and
   the load-time filter workspace, and `Tiling.pixel_tile` is not used. A scene
@@ -291,10 +292,8 @@ metadata stays unbatched, and an empty batch performs no interpolation.
 `eqx.filter_jit` and an outer `jax.vmap` are supported, but an outer mapped
 dimension needs the caller's own memory accounting.
 
-A readmitted product has
-a content-bound static `receipt_id` and compiles once for that identity, while
-replacing array leaves of the same shape without readmission does not
-recompile. Readmit modified samples before reuse so that provenance and
+A new `receipt_id` changes the static compilation key. Reuse a compiled
+trace by keeping shapes, dtypes, and static metadata fixed. Readmit modified samples before reuse so that provenance and
 empirical evidence stay valid. `provenance=(("key", "text"), ...)` pairs are
 kept verbatim in the receipt and hashed into its identity, and they are preserved,
 not validated.
@@ -306,8 +305,7 @@ not validated.
 `max_total_bytes`. They cover native resident samples, output
 leaves and estimated tiled scratch, and the total also counts the two extra
 native copies that admission stages for reordering. Admission validates
-completeness and duplicates with numerical linear indices and occupancy
-counts, with no source-sized Python containers, and its estimate includes
+completeness and duplicates by counting unique in-range index pairs, with no source-sized Python containers, and its estimate includes
 coordinate and index casts, residual arrays, linear indices, occupancy,
 sorting and the canonical reorder. These are allocation estimates, not
 measured compiler workspace or whole-process peaks. The library does no file

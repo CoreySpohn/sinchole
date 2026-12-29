@@ -64,7 +64,7 @@ print("Frame           :", frame.reference_wavelength_nm, "nm,", frame.diameter_
       frame.diameter_convention, "|", frame.coordinate_model)
 print("PixelGrid       :", pixels.shape, "center", jnp.asarray((pixels.center_x, pixels.center_y)),
       "pixel", jnp.asarray(pixels.basis)[0, 0], "lambda0/D,", products.measure)
-print("Normalization   :", norm.reference, "| conversion", norm.photon_conversion,
+print("Normalization   :", norm.reference, "| conversion", np.asarray(norm.photon_conversion),
       "| source", norm.provenance_id)
 print("Wavelengths     :", products.kind, products.wavelength_nm, "nm, shortest",
       products.sampling_min_nm, "nm")
@@ -147,7 +147,8 @@ declaration states. The keys, columns and headers are defined on yippy's
   - byte ceilings the reader may not exceed
 ```
 
-A yippy delivery declares `point`, `integral` or `mean` for its detector samples.
+The yippy file format additionally requires square images with square
+pixels. A yippy delivery declares `point`, `integral` or `mean` for its detector samples.
 A band-mean wavelength kind is not
 accepted from a delivery, whose planes are monochromatic. And evidence code
 2, external evidence, is rejected by the yippy parser, so a designer declares
@@ -159,7 +160,8 @@ each premise with code 1 and a `source_id` that names the declaration.
 : The images, a float32 or float64 array of shape `[P, N, Py, Px]`: products
   (for example wavelengths), source nodes, detector rows, detector columns.
   Values must be finite and non-negative. A negative zero is allowed, but a
-  negative subnormal is not. Storage precision is kept as delivered.
+  negative subnormal is not. With JAX x64 enabled, both storage precisions are preserved.
+  With x64 disabled, the resident grid converts float64 samples to float32.
 
 `offsets_xy_lod`
 : The source position of every node, shape `[N, 2]`, $x$ then $y$, in
@@ -177,7 +179,7 @@ each premise with code 1 and a `source_id` that names the declaration.
   rounded endpoints. The cell below shows why.
 
 `indices_xy`
-: The integer node index of every row of `intensity_nodes`, rebased so the
+: The int32 pair `(ix, iy)` for every row of `intensity_nodes`, rebased so the
   smallest is zero. Rows may arrive in any order. Admission sorts them,
   rejects duplicates and requires the rectangle to be complete.
 
@@ -217,7 +219,7 @@ as given.
   $\lambda_0/D$, and which diameter convention $D$ refers to.
 
 `PixelGrid`
-: Detector shape, center in pixels, pixel basis in $\lambda_0/D$ (square and
+: Detector shape, center in pixels, pixel basis in $\lambda_0/D$ (orthogonal, and
   axis-aligned for quadrant grids). The product carries an optixstuff `Measure`.
   A delivery of center samples decodes to `Measure.density("grid")`. Cell
   integrals and means decode to `Measure.integral()`. The reader preserves
@@ -230,7 +232,10 @@ as given.
   photons at a declared plane), a conversion per product, an optional
   uncertainty and the factors included. Conversions must be the same for
   every source position, since a source-dependent factor breaks the band
-  limit ({doc}`../theory/band-limits`).
+  limit ({doc}`../theory/band-limits`). The toy uses `unocculted_peak`.
+  Its conversion to photon density is the open pupil fraction, about
+  0.7830 per $(\lambda_0/D)^2$ for the default grid
+  ({doc}`../theory/toy-coronagraph`).
 
 Wavelengths
 : `kind` (`monochromatic` or `band_mean`), the product wavelengths and band
@@ -245,7 +250,8 @@ Support
   evidence code must be 1, designer declared, and any other value refuses
   admission with `UNKNOWN_BANDWIDTH`. Together with the shortest wavelength the
   width fixes $B=\sigma_{\max}L$ per axis, and admission requires
-  $\rho=2Bh\le0.76$ on both axes.
+  $\rho=2Bh\le0.76$ on both axes for the raw profile and $\rho\le0.64$
+  for the prefiltered profile.
 
 `Premises`
 : Six ordered statements that the band-limit argument depends on, numbered and
@@ -342,7 +348,9 @@ print("support evidence 2:", refusal(external))
 `Domain`
 : Where reads are permitted: a box or an origin-centered annulus, closed or
   lower-closed and upper-open. A read is served only inside the domain and
-  where its whole stencil exists.
+  where its whole stencil exists. The file lists a lower and upper bound
+  per axis. Transpose this array for `Domain`, which takes a lower `(x, y)`
+  pair followed by an upper pair.
 
 `MemoryBudget`
 : Four ceilings, in bytes: `max_resident_bytes` for the stored grid,

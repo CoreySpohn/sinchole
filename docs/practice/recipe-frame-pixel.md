@@ -61,7 +61,7 @@ even dimension that is between the two middle pixels, and for an odd dimension
 it is on the middle pixel. The starter's 128 pixels put the center at 63.5,
 and the toy's 96 pixels ({ref}`toy-in-numbers`) put it at 47.5. Increasing
 column follows positive source $x$ and increasing row follows positive source
-$y$. The shape must be square, and `PIXSCALE` is in $\lambda_0/D$ per pixel
+$y$. The yippy format requires square images and square pixels, and `PIXSCALE` is in $\lambda_0/D$ per pixel
 ([header keywords][schema-fits]).
 
 The figure shows the toy image of a source at $(3, 0)$ with the rows drawn
@@ -90,7 +90,7 @@ plt.show()
 ```
 
 The frame size is a choice with one soft requirement. The farthest stored
-starter node is at radius $\sqrt{9.88^2+11.4^2}=15.08\,\lambda_0/D$ and the
+starter node is at radius $\sqrt{9.88^2+11.4^2}=15.09\,\lambda_0/D$ and the
 frame half-width is $64\times0.25=16$, so every planet core falls inside the
 frame. A smaller frame is allowed, because the parser fixes no minimum, but
 sources whose cores fall outside it must still return their in-frame wings.
@@ -102,8 +102,8 @@ the core. For the starter $s=11.4$, so any $N$ from 100 up would do.
 
 The checks inside the delivery cannot see a global error in the frame, so add a
 fiducial test of position. For a source at $(s,0)$ the centroid of the core,
-taken over pixels within 1 $\lambda_0/D$ of the expected position, must sit at
-column $c+s/\text{PIXSCALE}$ and row $c$, and a source at $(0,s)$ must sit at
+taken over pixels within 1 $\lambda_0/D$ of the expected position, should lie near
+column $c+s/\text{PIXSCALE}$ and row $c$, and a source at $(0,s)$ near
 row $c+s/\text{PIXSCALE}$. The second source catches a swapped $x$ and $y$. Use
 an $s$ larger than the occulter radius so that a core exists to measure. The
 cell runs the test on the toy.
@@ -131,7 +131,8 @@ glue("centroid_err", f"{worst:.1f}", display=False)
 ```
 
 On the toy the measured centroids land within {glue:text}`centroid_err` pixel of
-the expected positions, which is the agreement the delivered cube must show.
+the expected positions. Set a tolerance for your optical model and sampling.
+Admission checks the declared center and does not measure centroids.
 
 A quadrant also needs the center to be exactly where the format says, and sinchole
 checks that on admission. The cell moves the declared center of the toy by half a
@@ -314,7 +315,9 @@ print(f"pupil area = {pupil.sum() / n_pupil**2:.4f} D^2 (pi / 4 = {np.pi / 4:.4f
 
 The intensity over the whole focal plane therefore integrates to the pupil area
 in units of $D^2$, and the fraction in a pixel is the intensity integrated over
-the pixel, in $(\lambda_0/D)^2$, divided by that pupil area.
+the pixel, in $(\lambda_0/D)^2$, divided by that pupil area. This calculation
+starts with the squared field. For the toy's peak-normalized `psf`, multiply
+by the pupil area instead, as derived in {doc}`../theory/toy-coronagraph`.
 
 Most propagators return point samples at pixel centers, so integrate in the
 propagator by supersampling. Propagate on a grid $s$ times finer in each axis

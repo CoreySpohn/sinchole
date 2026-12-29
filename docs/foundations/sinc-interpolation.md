@@ -122,8 +122,9 @@ shape must therefore be 1 at zero and 0 at every other integer. The triangle
 passes this test: at each sample, every other triangle has already fallen to
 zero.
 
-The second test is about frequency. Every copy of $w$ goes into the sum, so
-any cosine that $w$ contains ends up in the result. The shape has to work for
+The second test is about frequency. Frequencies in different copies can cancel for a particular signal.
+To recover every allowed signal, the kernel must suppress the repeated
+spectra outside the Nyquist band. The shape has to work for
 every signal the grid can hold, which by the previous page means every signal
 with nothing at or above the Nyquist limit, so $w$ must contain nothing above
 0.5 cycles per sample. That limit is set by the grid, not by the 0.38 of this
@@ -298,7 +299,7 @@ $$
 =\frac{\sin(\pi t)}{\pi t}.
 $$
 
-At a whole number $t=n\neq0$ the numerator is $\sin(\pi n)=0$, which is the
+At $t=0$ the integrand is one, so the average is one. At a whole number $t=n\neq0$ the numerator is $\sin(\pi n)=0$, which is the
 cancellation of the figure.
 ```
 
@@ -369,7 +370,7 @@ samples contribute: only the two nearest, the nearest ten, or every sample?
 Every sample. The sample at $n=10$ sits $9.7$ units from the query, and its
 copy of the sinc has a ripple of size $|\operatorname{sinc}(9.7)|=0.027$
 there, close to the envelope value $1/(9.7\pi)=0.033$. Halving the distance
-only doubles the contribution, so distant samples matter a little, and there
+doubles the envelope, so distant samples matter a little, and there
 are many of them.
 ```
 
@@ -624,9 +625,9 @@ cosine of size 1, at the worst frequency up to the bandwidth and the worst
 query position, is the error near $10^{-2}$, $10^{-4}$ or $10^{-7}$?
 ```
 
-The cell measures exactly that worst case for four values of $\rho$, using a
-helper that sweeps every frequency up to the bandwidth and every query
-position between two samples.
+The cell estimates the worst case for four values of $\rho$. For each it
+samples 61 frequencies from zero through the bandwidth and 41 query offsets
+from zero through one sample.
 
 ```{code-cell} python
 :tags: [hide-input]
@@ -643,7 +644,7 @@ for rho in (0.3, 0.5, 0.76, 0.9):
 ```{dropdown} Answer
 Near $10^{-2}$: 2 percent at $\rho=0.3$, 5 percent at $\rho=0.76$ and nearly
 10 percent at $\rho=0.9$. An estimate gives the size at low $\rho$. The first
-dropped weight is 16 units away, where the sinc's envelope is
+dropped weight is about 16 units away, where the sinc's envelope is
 $1/(16\pi)\approx0.02$. The dropped weights alternate in sign, so for a slow
 signal they mostly cancel and the first one sets the size, about 2 percent.
 ```
@@ -662,15 +663,14 @@ amount of accuracy. {doc}`../theory/kernel` measures how small, and how
 close to the Nyquist limit it lets a grid go.
 
 Everything here assumed noiseless samples on an evenly spaced grid of a
-signal that is exactly band-limited. Energy above the bandwidth would alias
+signal that is exactly band-limited. Energy above the Nyquist limit would alias
 into the samples, and an uneven grid would move the sinc's zero crossings
 off the samples.
 
 ## Try it
 
-sinchole's reader does exactly this on every query, with a tapered sinc in
-place of the cut one and in two dimensions, so the exercises are the same
-calculations it makes.
+These exercises use the ideal sinc. The raw reader uses a tapered sinc
+and only 32 taps along each axis.
 
 1. At $t=0.3$, what is the weight of the sample at $n=-20$? Estimate it from
    the $1/(\pi|t|)$ envelope before using the formula.
@@ -680,7 +680,8 @@ calculations it makes.
    ```
    ```{dropdown} Answer
    The envelope gives $1/(20.3\pi)=0.016$. The exact weight is
-   $\operatorname{sinc}(20.3)=\sin(20.3\pi)/(20.3\pi)=-0.013$.
+   $\operatorname{sinc}(20.3)=\sin(20.3\pi)/(20.3\pi)\approx+0.013$.
+   The raw reader gives this sample zero weight because it lies outside the stencil.
    ```
 2. A constant signal is a cosine at frequency 0, well inside the band, so the
    formula must reproduce it exactly. What must the sinc weights for any
@@ -701,8 +702,9 @@ calculations it makes.
    $t=0.5$?
    ```
    ```{dropdown} Answer
-   Slower. At $t=0.5$ that factor has size 1 for every sample, its largest,
-   so the distant weights are as large as they can be.
+   At $t=0.5$ the sine factor has magnitude 1 for every sample. Individual
+   tails can therefore be larger, but cancellation determines how quickly
+   the total error falls for a given signal.
    ```
 
 ## What this page established

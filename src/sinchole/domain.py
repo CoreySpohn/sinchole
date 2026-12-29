@@ -225,7 +225,7 @@ def covered_start(start, size, reflected, profile):
 def safe_query(domain, lattice, reflected, profile=RAW_PROFILE):
     """Find and verify a point in the domain/coverage intersection.
 
-    Test inclusive coverage endpoints before their inward neighbours, box
+    Test inclusive coverage endpoints before their inward neighbors, box
     corners and centers, and annular candidates on corner rays and box sides
     (including axis crossings). Every candidate uses host membership and the
     exact floor rule. This finite list is not a proof of nonemptiness for

@@ -55,6 +55,9 @@ builds a complete quadrant grid and the declarations sinchole requires.
 given. This toy grid is not the public delivery that {doc}`yippy` and
 {doc}`../validation` use, which has 27 by 31 nodes.
 
+To run the cells locally, put the repository's `docs` directory on the
+Python import path so `import toy_coronagraph` finds the helper.
+
 The first cell enables JAX 64-bit mode to select binary64 arithmetic for
 the example, then builds the delivery. For binary32 reads, build the reader
 with JAX 64-bit mode off.
@@ -117,8 +120,8 @@ put("t_extent", f"{step * (count - 1):.1f}")
   half-width {glue}`t_half` $\lambda_0/D$.
 - **Point samples.** The toy images are point samples of intensity at
   pixel centers, not pixel integrals. They therefore exercise admission, but
-  they are not the format that the delivery recipe recommends for a real
-  delivery ({ref}`recipe-pixel`).
+  they are the measure used by yippy's `TableOptics`. Use integrals
+  for a detector whose pixel response is already included ({ref}`recipe-pixel`).
 :::
 
 ## Where are the nodes, the permission box and one read's stencil?
@@ -195,13 +198,12 @@ print("reasons:", sc.reason_names(int(result.reason_bits)))
 The call `reader.read(position, product)` takes a source position and a
 product index, the place of the wavelength plane in the delivery's list of
 products, so index 0 is the first and here the only one. The read returns the
-image together with its status. A read returns its image whenever the grid was
-admitted and the position is permitted. It attaches no error bound.
+image together with its status. For an available product, a finite position needs both permission and
+coverage of the full stencil. It attaches no error bound.
 
 One reason bit appears even on this accepted read. `BOUND_UNKNOWN` is set on
 every read, accepted or not, because no certified bound exists
-({doc}`admission` explains why). It is a standing note that the read is
-measured rather than certified. The flag to act on is `accepted`. The
+({doc}`admission` explains why). It does not tell you whether this position was checked. The flag to act on is `accepted`. The
 comparison below is how to judge the read.
 
 ## How far is the read from direct propagation?
@@ -337,8 +339,8 @@ median local peak behind the disk is {glue}`b_peak` of the unocculted peak, so t
 falls while the error does not. Relative to each pixel's brightest value
 (cyan) the error is flat, at most {glue}`b_pixel` at every sampled radius.
 
-For science that cares about an occulted planet's photometry, the absolute
-error is what matters, and it is the same small number everywhere. That
+For photometry, compare the summed light in a specified aperture.
+The plotted statistic is instead a maximum over individual pixels. That
 {glue}`b_pixel` is an error over the most light the pixel ever receives. It
 is the same kind of ratio as the kernel's {glue}`c_floor`, and below it, but
 it is not a bound at positions that were not sampled.
@@ -370,7 +372,8 @@ outside the permission box, so both positions carry it.
 `INCOMPLETE_STENCIL` means the 32 by 32 block of nodes around the position
 would reach past the stored grid. The grid stores nodes out to
 {glue}`t_extent` $\lambda_0/D$, but a stencil needs 16 nodes on each side, so
-the last position with a complete stencil is {glue}`t_served`. The position at
+the positive coverage limit is {glue}`t_served`, with the upper edge excluded
+in exact lattice arithmetic. The position at
 5.3 is outside the box and still has a complete stencil. The one at 6.5 has
 neither, as the next figure shows with the stencil running off the nodes.
 
@@ -398,10 +401,9 @@ filled in:
 - **Error against direct propagation:** at most {glue}`b_outside` of the
   local peak outside the occulter and {glue}`b_behind` behind it.
 - **Where worst:** behind the occulter, because the local peak is small there.
-  The absolute error is about the same everywhere, at most {glue}`b_pixel`
+  The maximum pixel error is at most {glue}`b_pixel`
   of each pixel's brightest value.
-- **Claimed by the library:** nothing certified. The error bound is `inf`,
-  `BOUND_UNKNOWN` is set on every read, and the numbers above are measurements
+- **Claimed by the library:** nothing certified. `BOUND_UNKNOWN` is set on every read, and the numbers above are measurements
   at 60 positions.
 - **Refused:** reads outside the box ({glue}`t_half`) or past the last complete
   stencil ({glue}`t_served`), with a named reason each.

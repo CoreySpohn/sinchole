@@ -8,8 +8,9 @@ kernelspec:
 
 This page is for the coronagraph designer who propagates the PSFs. A
 delivery that follows it can be admitted by sinchole and read through yippy
-without any change on the receiving side, and a delivery that misses a step
-is refused with a reason rather than read incorrectly. The physics behind
+when the required stellar and sky products are present. Admission checks
+the declarations and samples. A consistent error in the optical model
+can still pass. The physics behind
 each step is on the theory pages, the file layout is on {doc}`yippy` and
 yippy's [schema page][schema], and {doc}`delivery-recipe` shows how to do
 each step in order.
@@ -111,8 +112,8 @@ glue("rho_y", f"{rho[1]:.3f}", display=False)
 So the plan uses $h=$ {glue:text}`h_plan` $\lambda_0/D$ and the declared
 widths give $\rho=$ {glue:text}`rho_x` along $x$ and {glue:text}`rho_y` along
 $y$, both below 0.76. Using the larger spacing for a wider support, or a
-shorter wavelength than you declared, raises $\rho$ and the admission is
-refused with `KERNEL_MARGIN_FAIL`. The label $27\times31$ counts nodes along
+shorter declared wavelength, raises $\rho$. Admission reports
+`KERNEL_MARGIN_FAIL` if that takes the ratio above the profile limit. The label $27\times31$ counts nodes along
 $x$ and then along $y$, while the lattice shape is ordered
 $(n_y, n_x)=(31, 27)$.
 
@@ -181,8 +182,9 @@ Deliver the complete rectangle, including nodes inside the occulter or
 outside the useful region, and keep each image tied to the integer indices
 $(i_x, i_y)$ of its node: the source position is $(h\,i_x, h\,i_y)$, starting
 exactly at the origin for a quadrant. A missing node is refused with
-`GRID_INCOMPLETE`, and a served region that reaches past the stored nodes
-with `INCOMPLETE_STENCIL`.
+`GRID_INCOMPLETE`, and a read whose stencil extends past the grid with
+`INCOMPLETE_STENCIL`. Admission needs at least one permitted position
+with a complete stencil. It does not guarantee coverage of the entire box.
 
 ## What must be the same in every image?
 
@@ -264,12 +266,10 @@ accepts no tolerance above {glue}`mirror_tol`. The families that need a full
 grid, and the measurement that a complex mask fails the check, are in
 {ref}`step 5 of the recipe <recipe-symmetry>`.
 
-The tolerance is relative to the peak of the planet core in each image, so
-the check tests the core and the near field. It cannot see an asymmetry
-smaller than that fraction of the local peak, for example in the far wings,
-and how small an asymmetry the science can tolerate is not something the
-library states. Admission therefore establishes the symmetry of the core and
-the near field, and the designer's declared argument carries the rest.
+The comparison uses the largest absolute difference anywhere in the image
+divided by the local peak. A wing discrepancy can therefore fail a check,
+but even a large fractional error in a faint wing may pass. The checks
+measure only the supplied positions and the stored axes.
 
 ## What to tick off before sending
 

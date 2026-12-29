@@ -124,7 +124,7 @@ where nothing was stored.
 The figure shows that stencil for a planet at $(0.2,\,3.0)$. Marker area is
 the size of each tap's weight and the color its sign, as on
 {doc}`two-dimensional-read`. On the left the stencil is drawn where the
-kernel puts it, and the hollow markers at negative positions are nodes that
+kernel puts it, and the markers at negative positions represent nodes that
 were never stored. On the right each of those taps has been **folded**: moved
 onto the stored node at the mirrored position $(|i|,|j|)$ that it reads
 instead.
@@ -521,7 +521,7 @@ num("q_kx", f"{nx - 16}")
 num("q_ky", f"{ny - 16}")
 ```
 
-Along $x$ the {glue:text}`q_kx` cyan nodes reach the served edge
+Along $x$ the {glue:text}`q_kx` cyan nodes lie below the served edge
 {glue:text}`q_rx`, and the 16 gray nodes are the margin that its stencils
 need. The same count along $y$ gives {glue:text}`q_ky` plus 16, or
 {glue:text}`q_ny` nodes, and a served edge of {glue:text}`q_ry`. The
@@ -531,7 +531,7 @@ then along $y$, while the code's lattice shape is ordered $(n_y,n_x)$.
 
 The second figure shows the grid itself. The cyan dots are the stored
 quadrant. The gray box is the region whose mirrored stencils are all
-complete, so reads are supported anywhere in it.
+complete. The declared domain can restrict reads to a smaller region.
 
 ```{code-cell} python
 :tags: [hide-input]
@@ -555,7 +555,7 @@ plt.show()
 
 The starter rehearsal declares only the corner cell
 $3.8\le s_x<4.18$, $5.32\le s_y<5.70$ as its served region, which is also
-where all its checks lie, so reads elsewhere in the box refuse for this
+where all its interior checks lie, so reads elsewhere in the box refuse for this
 delivery and would be unqualified if a delivery declared them.
 
 The spacing 0.38 and the count follow a planning pupil width $L=1$ with

@@ -352,12 +352,12 @@ glue("b_far_linear_tex", tex(amp_lin[far].max(), 0), display=False)
 glue("b_far_norm_tex", tex(amp_norm[far].max(), 0), display=False)
 ```
 
-Look at the right column. Above the edge the spectrum of the fixed-optics curve is
-below {glue}`b_far_linear_tex` of its peak; after the division it stays near
-{glue}`b_far_norm_tex`, many orders higher, because the divided curve has corners
+Look at the right column. Between 1.5 and 4 cycles per reference $\lambda_0/D$,
+the largest normalized amplitude is {glue}`b_far_linear_tex` for fixed optics
+and {glue}`b_far_norm_tex` after the division, because the divided curve has corners
 where the brightest pixel changes. Corners are the same flaw as the triangle on
-the foundations page, and they spill the spectrum past the band. So sinchole
-refuses products that apply a source-dependent step, such as dividing each image
+the foundations page, and they spill the spectrum past the band. Admission rejects a declaration that violates a premise.
+The images alone cannot reveal every source-dependent step, such as dividing each image
 by its own peak, recentering it, or using optics that change with field position.
 Fixed factors are allowed: different products, for example different
 wavelengths, may carry different fixed normalizations. A factor that varies with
@@ -407,9 +407,9 @@ $10^{-4}$ of it?
 
 The figure reads the curve from nodes along $s_x$ at three spacings, using the
 library's kernel. The top axes show truth and read at $h=0.38$ on a logarithmic
-axis. The bottom axes show the absolute error of each spacing. The dotted lines
-are bounds: each cosine of the curve, times the kernel's worst-tone error at that
-cosine's frequency, summed.
+axis. The bottom axes show the absolute error of each spacing. The dotted lines estimate the sum of the cosine amplitudes times the
+corresponding tone errors. The calculation interpolates errors sampled at
+501 frequencies and 41 offsets, so the lines are estimates, not strict bounds.
 
 ```{code-cell} python
 :tags: [hide-input]
@@ -496,11 +496,11 @@ value, is not available from this kernel.
 Near $10^{-4}$ of the peak: at $h=0.5$ the worst error is {glue}`b_err_050`, which is
 {glue}`b_err_050_peak_tex` of the peak. The kernel page's worst tone is off by its
 whole amplitude, but the curve has almost no amplitude near the band edge, as the
-first spectrum shows, and the dotted bound of {glue}`b_bound_050`, the sum of each
+first spectrum shows, and the dotted estimate of {glue}`b_bound_050`, the sum of each
 cosine's amplitude times its tone error, lands on the measured error.
 ```
 
-The dotted lines follow the same logic at the other spacings. At $h=0.38$ the bound
+The dotted lines follow the same logic at the other spacings. At $h=0.38$ the estimate
 is {glue}`b_bound_038` and the error stays below it. At $h=0.25$ the error is
 {glue}`b_err_025`, no smaller than at 0.38, because inside the margin the floor
 belongs to the kernel and not to the grid.

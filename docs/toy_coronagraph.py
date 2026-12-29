@@ -109,7 +109,8 @@ def products_for(toy, *, identity="toy-lyot"):
 
     The declarations state what is true of the toy: a monochromatic product,
     point samples of intensity, an entrance support of width D in both axes,
-    and fixed linear optics after the source tilt.
+    and fixed linear optics after the source tilt. For this binary pupil the
+    peak per incident photon is the open area in units of D squared.
     """
     center = (toy.n_pix - 1) / 2
     pixels = PixelGrid(
@@ -123,8 +124,8 @@ def products_for(toy, *, identity="toy-lyot"):
     return sc.Products(
         pixels=pixels,
         normalization=sc.Normalization(
-            "incident_photon",
-            jnp.array([1.0]),
+            "unocculted_peak",
+            jnp.array([toy.pupil.mean()]),
             jnp.array([jnp.nan]),
             (),
             "toy-unocculted-peak",
@@ -222,11 +223,11 @@ def kernel_error(rho, kernel=None, trials=40):
 
     This is the largest error over 40 random draws, each a sum of twelve
     cosines, so it is a typical-signal measurement and not a worst case: use
-    ``kernel_error_worst`` for the worst case over every single tone. The signals
+    ``kernel_error_worst`` for a sweep of single tones. The signals
     are random band-limited sums (twelve cosines with frequencies up to
     ``rho / 2`` cycles per sample), sampled at the integers and rebuilt at
-    random offsets inside one cell. This is the dashed typical-signal curve
-    on the kernel page.
+    random offsets within half a sample of zero. The kernel page quotes
+    the results for two bandwidths.
 
     Args:
         rho: Oversampling factor; Nyquist is 1.
@@ -271,9 +272,9 @@ def kernel_error_worst(rho, kernel=None, n_freq=61, n_offset=41):
     A unit tone at frequency ``f`` cycles per sample is sampled at the
     integers and rebuilt at an offset ``q`` inside one cell. Maximized over the
     tone phase, the error is the magnitude of ``sum_k w(q - k) exp(2 pi i f k)
-    - exp(2 pi i f q)``. This returns the maximum of that magnitude over every
-    frequency up to ``rho / 2`` and every offset in one cell, which is the
-    worst case for a signal of unit amplitude in one tone.
+    - exp(2 pi i f q)``. The maximum is over a finite grid of frequencies
+    up to ``rho / 2`` and offsets in one cell. It estimates the worst error
+    for a signal of unit amplitude in one tone.
 
     Args:
         rho: Oversampling factor; Nyquist is 1.
@@ -283,7 +284,7 @@ def kernel_error_worst(rho, kernel=None, n_freq=61, n_offset=41):
         n_offset: Offsets per sweep, from 0 to 1 sample.
 
     Returns:
-        The worst absolute error for a unit-amplitude tone.
+        The largest sampled absolute error for a unit-amplitude tone.
     """
     import numpy as np
 

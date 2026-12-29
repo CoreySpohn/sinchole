@@ -137,6 +137,15 @@ whole detector is only {glue:text}`t_npix` pixels across, so many images are che
 and an occulter radius of {glue:text}`t_occ` $\lambda_0/D$ is large enough that
 the planet crosses a region where the image changes shape, not only position.
 
+The plots show intensity at the pixel center divided by the peak with the
+occulter and Lyot stop removed. The open fraction of the pupil grid is
+$a=1804/48^2$. At the center of the open image the amplitudes add to $a$,
+so the peak intensity is $a^2$. The incident power is $a$ because each
+open pupil cell transmits unit intensity. The peak per incident photon is
+therefore $a^2/a = a$, about 0.7830 per $(\lambda_0/D)^2$.
+Multiply the plotted values by this factor to get photon density, then
+integrate over a pixel to get its share of the incident light.
+
 ## What does one detector pixel see as the planet crosses?
 
 Pick one detector pixel to watch, the yellow square in panel 4. It is the pixel
@@ -174,7 +183,7 @@ right.set_xlim(-6, 6)
 right.set_ylim(LOW, 1)
 right.set_yscale("log")
 right.set_xlabel(r"planet position $s_x$ ($\lambda_0/D$)")
-right.set_ylabel("probe pixel intensity")
+right.set_ylabel("intensity / unocculted peak")
 (curve,) = right.plot([], [], color=pal.yellow, lw=2)
 (dot,) = right.plot([], [], "o", color=pal.yellow, ms=6)
 right.axvspan(-toy.occulter_lod, toy.occulter_lod, color=ep.style.neutral(0.15), lw=0)
@@ -219,14 +228,14 @@ lin = fig.add_subplot(grid[1, :3])
 lin.plot(s_fine, fine, color=pal.yellow, lw=2)
 lin.axvspan(-toy.occulter_lod, toy.occulter_lod, color=ep.style.neutral(0.15), lw=0)
 lin.set_xlabel(r"planet position $s_x$ ($\lambda_0/D$)")
-lin.set_ylabel("probe pixel, linear axis")
+lin.set_ylabel("intensity / unocculted peak")
 lin.set_title("what the pixel does", fontsize=10, color=SCENERY)
 log = fig.add_subplot(grid[1, 3:])
 log.semilogy(s_fine, fine, color=pal.yellow, lw=2)
 log.axvspan(-toy.occulter_lod, toy.occulter_lod, color=ep.style.neutral(0.15), lw=0)
 log.set_ylim(LOW, 1)
 log.set_xlabel(r"planet position $s_x$ ($\lambda_0/D$)")
-log.set_ylabel("same curve, logarithmic axis")
+log.set_ylabel("intensity / unocculted peak")
 log.set_title("what the faint structure does", fontsize=10, color=SCENERY)
 plt.show()
 
@@ -248,8 +257,8 @@ planet position nearest the pixel. The right curve is the same data on a
 logarithmic axis. It shows a faint structure that the linear axis hides: the
 curve spans {glue:text}`t_decades` orders of magnitude, and it dips
 {glue:text}`t_ndips` times in the range plotted, about {glue:text}`t_dip_gap`
-$\lambda_0/D$ apart. Because the curve is an intensity, a field squared, a dip
-on a logarithmic axis is a place where the field passes through zero.
+$\lambda_0/D$ apart. A dip marks a small field magnitude. Sampling the intensity alone
+cannot establish that the field passed through zero.
 
 ## What this page established
 

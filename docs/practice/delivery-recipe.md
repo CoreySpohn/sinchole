@@ -84,9 +84,10 @@ contributing wavelength, both in meters, the illuminated entrance width in
 units of $D$, and the served limits in $\lambda_0/D$. Two limits give a box,
 one limit gives a circle. The call below uses the starter's values (1 micron
 for both wavelengths) and the cell layout of checks, which places the
-{glue:text}`n_checks` interior checks in the cell next to the outermost
-node instead of spreading them over the radius, and it reproduces the
-starter. The starter is not on disk here, so the command is shown and not run.
+{glue:text}`n_checks` interior checks in the outermost served
+cell. This reproduces the starter's position lists. The planner's box runs
+from zero to the requested limits. The starter manifest narrows permission
+to just the corner cell. The starter is not on disk here, so the command is shown and not run.
 
 ```bash
 yippy-sinc plan --lambda0 1e-6 --lambda-min 1e-6 --support 1 \
@@ -113,10 +114,9 @@ assert nodes[0] * nodes[1] == v["training_nodes"]
 ```
 
 The planner also writes the check list and the mirror-check list, and the
-lists are used unchanged. Two further choices need a reason. The
-{glue:text}`n_checks` interior checks are a default count, which `--checks`
-changes. Sixteen is enough to see a spread of residuals and cheap to
-propagate, and the same `--seed` always gives the same list. Each check is
+lists are used unchanged. With `--check-layout cell`, the planner uses a fixed four by four
+pattern. The `--checks` and `--seed` options affect only the default
+`radius` layout, which draws 16 positions unless you change the count. Each check is
 off every node, so that it is a true between-node read.
 
 The mirror checks are the images propagated directly at negative positions.
@@ -164,7 +164,7 @@ the served limit. A base with both indices nonzero has three negative
 counterparts (flip $x$, flip $y$, both) and a base on an axis has one, so the
 six general bases and two axis bases give $6\times3+2\times1=20$ mirror
 checks, which is the {glue:text}`n_mirror` of the starter. The dashed
-rectangle is the served region.
+rectangle outlines the planned box before the starter's restriction.
 
 The two outer-edge bases, the last two in the label list, matter because a read
 at a negative position near the served edge uses the mirror images of the

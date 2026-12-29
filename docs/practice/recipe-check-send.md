@@ -125,6 +125,10 @@ peak. The summary lines mean the following.
     {ref}`step 5 <recipe-symmetry>`
 ```
 
+A missing interior check set also fails validation. For a denser grid the
+router may select the prefiltered profile, whose ratio limit is 0.64 even
+though the summary prints the raw limit of 0.76.
+
 The recommended interior level is $10^{-5}$ of the local peak, a round figure
 about {glue:text}`margin` times above the {glue}`worst` that the starter's 16
 checks read at worst. A tighter level of $10^{-6}$ would reject that clean
@@ -134,13 +138,16 @@ the format.
 
 The refusals that a first delivery meets, and the repair for each:
 
-- `KERNEL_MARGIN_FAIL`: $\rho$ is above 0.76. The shortest wavelength is
-  shorter than declared, or the support is wider than declared. Replan.
-- `METADATA_MISSING`: a premise, the support evidence or the sampling
-  wavelength is unset. Evidence code 2 is not accepted, so
+- `KERNEL_MARGIN_FAIL` means that the declared spacing, support, and
+  minimum wavelength give a ratio above the selected profile's limit.
+  Replan at a finer spacing.
+- `METADATA_MISSING` can indicate an unset premise or sampling wavelength.
+  Missing support evidence gives `UNKNOWN_BANDWIDTH` in direct admission.
+  The validator can report missing declarations before calling admission. Evidence code 2 is not accepted, so
   declare each premise with code 1 and a `source_id`
   ({doc}`declarations` lists the six premises).
-- `SYMMETRY_CHECK_FAILED`: a mirror residual is above $10^{-6}$. Test the
+- `SYMMETRY_CHECK_FAILED` indicates a failed mirror or axis comparison.
+  Test the
   fiducial positions and the frame center, then reconsider the symmetry
   argument and fall back to the full grid.
 - `GRID_INCOMPLETE` or a hole in the rectangle: a node is missing. Deliver the
@@ -181,9 +188,8 @@ Two further items belong with the files.
 
 ## What this page established
 
-A passing validator proves that the files agree with their manifest and with
-each other, at the level of the starter's clean run, and says nothing about a
-consistent error such as a wrong frame. The fiducial test and the convergence
+A pass means that the selected plane met the configured checks and
+thresholds. It cannot rule out a consistent error such as a wrong frame. The fiducial test and the convergence
 and storage comparisons are yours to run and report, and what you send is the
 validated directory, unchanged, with the stellar and sky products and the
 summary. The last page of the guide, {doc}`../validation`, shows the measured

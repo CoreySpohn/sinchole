@@ -29,10 +29,10 @@ the raw profile, and it has been checked on synthetic grids only.
 
 The starter delivery is a public LUVOIR-A APLC design. Its nodes support reads
 anywhere in a mirrored 4.18 by 5.70 box, but its declaration serves only the
-corner cell. Every independent check and every qualification read (the checks
+corner cell. Every interior check and every qualification read (the checks
 are among the reads) lies in that cell, near the inner working angle, and the
-counts are on {doc}`validation`. Elsewhere in the box, reads are supported but
-unqualified.
+counts are on {doc}`validation`. The stencil also fits elsewhere in the box, but the starter
+refuses those positions.
 
 ## Next (aspirational): broader qualification
 

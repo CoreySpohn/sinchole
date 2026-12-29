@@ -232,8 +232,8 @@ plt.show()
 With all twelve cosines in, the pink sum lies on the slow curve. The still
 shows the twelve cosines together on top, in the same cyan as their stems,
 and their sum below. The list of frequencies and sizes is the curve's **spectrum**.
-The stems show sizes only: each cosine also has a phase, which a complete
-recipe lists too but which these pages never need.
+The stems show only the sizes. To reconstruct the curve, the example
+also uses the phase of each cosine.
 
 :::{admonition} Known result: Fourier decomposition
 :class: seealso
@@ -310,10 +310,10 @@ plt.show()
 
 Compare the rows from top to bottom. On the right, each spectrum is zero to
 the right of its cap, and raising the cap stretches it further right. On the
-left, the same change makes the signal oscillate faster. Below a cap of 0.1
-cycles per sample, a rise from a low point to the next high point takes about half a
-cycle at the cap, 5 samples or more, while below 0.38 it can take as little
-as 1.3 samples. The right-hand edge of the spectrum sets how rapidly the
+left, the same change makes the signal oscillate faster. A cosine at the cap of 0.1
+cycles per sample takes 5 sample intervals to rise from minimum to maximum.
+At 0.38 it takes about 1.3. These times describe individual cosines.
+The extrema of their sum need not be that far apart. The right-hand edge of the spectrum sets how rapidly the
 signal can oscillate. It allows fast oscillation without forcing it, since a
 signal need not use every frequency below its cap.
 
@@ -403,10 +403,10 @@ The theory pages measure the same bandwidth in different units. There the
 signal is a pixel's brightness as the planet moves across the sky, its
 bandwidth $B$ is in cycles per $\lambda_0/D$, and the samples are
 $h$ apart in $\lambda_0/D$. Converting to cycles per sample multiplies by
-the spacing, $f_{\max}=B\,h$. The starter grid has $B=1$ and $h=0.38$, so
+the spacing, $f_{\max}=B\,h$. The starter plan uses the conservative width $B=1$ and $h=0.38$, so
 $f_{\max}=0.38$ cycles per sample: the 0.38 here and the 0.38 spacing there
 are the same number for that reason ({doc}`../theory/band-limits`). The
-largest spacing that keeps $f_{\max}$ below the Nyquist limit, $1/(2B)=0.5$
+spacing that puts $f_{\max}$ at the Nyquist limit, $1/(2B)=0.5$
 $\lambda_0/D$ for the starter, is called the **Nyquist spacing**, and
 $\rho=2Bh$ is the spacing as a fraction of it.
 :::
@@ -513,9 +513,9 @@ called **aliasing**, and nothing in the samples reveals it.
 The fast curve of the first figure is the same effect one step further: its
 extra wave at 1 cycle per sample looks, at the samples, like a wave at
 $1-1=0$ cycles per sample, and since it is zero at every sample it adds
-nothing the samples can see. Above 1 cycle per sample the pattern repeats,
-and the signal shifts in phase as well as frequency, but the demonstrations
-here need only the range up to 1.
+nothing the samples can see. Adding any whole number of cycles per sample leaves the samples
+unchanged. For a cosine with phase $\phi$, the twin at $1-f$ has phase
+$-\phi$. The demonstration uses zero phase.
 
 ## The Nyquist limit: more than two samples per cycle
 
@@ -610,7 +610,8 @@ axes[2, 1].text(0.5, 1.08, "both allowed", fontsize=9, ha="center")
 plt.show()
 ```
 
-In the top row the band stops at 0.38, so its twins fill 0.62 to 1 and never
+The uniqueness statement assumes samples at every integer. A finite
+plot shows only part of that sequence. In the top row the band stops at 0.38, so its twins fill 0.62 to 1 and never
 touch it. The band limit rules every twin out, and no second curve in the
 band fits the samples. In the bottom row the band reaches 0.62 and its twins
 reach down to 0.38, so between 0.38 and 0.62 a cosine and its twin are both
@@ -648,8 +649,8 @@ Optics*, section 2.4, gives the two-dimensional version used in optics. The
 are computed, which is also how the theorem is proved.
 :::
 
-These requirements assume noiseless samples on an evenly spaced grid. Energy
-above the bandwidth, however small, would alias into the samples, and an
+Exact reconstruction assumes noiseless samples on an infinite uniform grid.
+Frequencies above the Nyquist limit alias, and an
 uneven grid would break the whole-number argument above.
 
 ## Try it
