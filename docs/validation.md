@@ -120,7 +120,7 @@ display(Markdown(
     f"| Worst of {v['independent_checks']} interior checks, error over local peak | "
     f"{sci(v['worst_check_error_local_peak'])} | kernel floor about "
     f"{sci(d['band']['kernel_tone_error_max_in_band'])} per tone, target $10^{{-5}}$ |\n"
-    f"| Same worst check, error over each pixel's brightest stored value | "
+    f"| Worst of {v['independent_checks']} interior checks, error over each pixel's brightest stored value | "
     f"{sci(v['worst_check_error_pixel_brightest'])} | see the diagnosis below |\n"
     f"| yippy blend, worst of the same checks, error over local peak | "
     f"{sci(v['blend_worst_error_local_peak'])} | the dipole in the figure below suggests one planet core misplaced by a fraction of a node |"
